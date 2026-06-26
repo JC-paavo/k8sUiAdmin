@@ -12,7 +12,7 @@
     </div>
   </div>
   <div v-else class="metrics-loading" v-loading="loading">
-    <span v-if="!loading && !error">暂无监控数据（每 5 秒刷新，请稍候...）</span>
+    <span v-if="!loading && !error">暂无监控数据（每 15 秒刷新，请稍候...）</span>
     <span v-if="error" style="color:#f56c6c">{{ error }}</span>
   </div>
 </template>
@@ -51,7 +51,7 @@ const makeOption = (title, data, field, unit) => ({
     trigger: 'axis',
     formatter: (params) => {
       const p = params[0]
-      return `${p.axisValue}<br/>${title}: <b>${p.value.toFixed(2)} ${unit}</b>`
+      return `${p.axisValue}<br/>${title}: <b>${p.value.toFixed(3)} ${unit}</b>`
     }
   },
   grid: { top: 10, right: 30, bottom: 30, left: 50 },
@@ -62,7 +62,7 @@ const makeOption = (title, data, field, unit) => ({
   },
   yAxis: {
     type: 'value',
-    axisLabel: { fontSize: 10, formatter: (v) => v.toFixed(1) }
+    axisLabel: { fontSize: 10, formatter: (v) => v.toFixed(2) }
   },
   series: [{
     type: 'line',
@@ -108,7 +108,7 @@ const handleResize = () => {
 
 onMounted(() => {
   fetchMetrics()
-  timer = setInterval(fetchMetrics, 5000)
+  timer = setInterval(fetchMetrics, 15000)
   window.addEventListener('resize', handleResize)
 })
 
