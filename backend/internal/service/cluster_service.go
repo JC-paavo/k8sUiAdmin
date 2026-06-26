@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"log"
 
 	"k8s-ui-admin/internal/k8s"
 	"k8s-ui-admin/internal/model"
@@ -127,6 +128,30 @@ func (s *ClusterService) RefreshClusterStatus(id uint) error {
 	}
 
 	return repository.DB.Save(cluster).Error
+}
+
+func (s *ClusterService) RefreshAllClustersStatus() {
+	var clusters []model.Cluster
+	err := repository.DB.Find(&clusters).Error
+	if err != nil {
+		log.Printf("刷新集群状态: 获取集群列表失败: %v", err)
+		return
+	}
+
+	log.Printf("刷新集群状态: 开始刷新 %d 个集群", len(clusters))
+
+	for _, cluster := range clusters {
+		err := s.RefreshClusterStatus(cluster.ID)
+		if err != nil {
+			log.Printf("刷新集群状态: 集群 %s 刷新失败: %v", cluster.Name, err)
+		} else {
+			var updated model.Cluster
+			repository.DB.First(&updated, cluster.ID)
+			log.Printf("刷新集群状态: 集群 %s 状态=%s 版本=%s", cluster.Name, updated.Status, updated.Version)
+		}
+	}
+
+	log.Printf("刷新集群状态: 完成")
 }
 
 func (s *ClusterService) AddUserPermission(userID, clusterID uint, permission string) error {

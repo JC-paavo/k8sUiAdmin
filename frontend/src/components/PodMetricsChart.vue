@@ -12,7 +12,7 @@
     </div>
   </div>
   <div v-else class="metrics-loading" v-loading="loading">
-    <span v-if="!loading && !error">暂无监控数据（等待采集...）</span>
+    <span v-if="!loading && !error">暂无监控数据（每 5 秒刷新，请稍候...）</span>
     <span v-if="error" style="color:#f56c6c">{{ error }}</span>
   </div>
 </template>
@@ -108,7 +108,7 @@ const handleResize = () => {
 
 onMounted(() => {
   fetchMetrics()
-  timer = setInterval(fetchMetrics, 60000)
+  timer = setInterval(fetchMetrics, 5000)
   window.addEventListener('resize', handleResize)
 })
 
