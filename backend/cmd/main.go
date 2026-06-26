@@ -66,6 +66,7 @@ func main() {
 	userAPI := api.NewUserAPI()
 	clusterAPI := api.NewClusterAPI()
 	k8sAPI := api.NewK8sAPI()
+	clusterService := service.NewClusterService()
 
 	r.POST("/api/login", userAPI.Login)
 
@@ -169,6 +170,9 @@ func main() {
 	}
 
 	serveFrontend(r)
+
+	// 启动时刷新所有集群状态，确保采集器能采集到 connected 状态的集群
+	clusterService.RefreshAllClustersStatus()
 
 	service.StartMetricsCollector()
 

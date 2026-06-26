@@ -19,11 +19,11 @@ var stopCollector = make(chan struct{})
 func MetricsCollectInterval() time.Duration {
 	v := os.Getenv("METRICS_COLLECT_INTERVAL")
 	if v == "" {
-		return 60 * time.Second
+		return 30 * time.Second
 	}
 	sec, err := strconv.Atoi(v)
 	if err != nil || sec < 10 {
-		return 60 * time.Second
+		return 30 * time.Second
 	}
 	return time.Duration(sec) * time.Second
 }
