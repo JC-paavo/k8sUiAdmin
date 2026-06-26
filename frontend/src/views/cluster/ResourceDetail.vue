@@ -15,39 +15,52 @@
     <div v-else class="detail-content">
       <!-- 页面头部 -->
       <div class="page-header">
-        <div class="header-left">
-          <el-button @click="goBack" class="back-btn">
-            <el-icon><ArrowLeft /></el-icon>
-            返回
-          </el-button>
-          <div class="title-section">
-            <div class="title-header">
-              <div class="title-icon">
-                <component :is="resourceIcon" :size="28" />
-              </div>
-              <div>
-                <h1>{{ resourceName }}</h1>
-                <div class="resource-meta">
-                  <el-tag>{{ resourceNamespace }}</el-tag>
-                  <el-tag :type="statusType">{{ statusText }}</el-tag>
+        <div class="header-top">
+          <div class="header-left">
+            <el-button @click="goBack" class="back-btn">
+              <el-icon><ArrowLeft /></el-icon>
+              返回
+            </el-button>
+            <div class="title-section">
+              <div class="title-header">
+                <div class="title-icon">
+                  <component :is="resourceIcon" :size="28" />
                 </div>
+                <h1>{{ resourceName }}</h1>
               </div>
             </div>
           </div>
+          <div class="header-right">
+            <el-button @click="handleRefresh" :loading="refreshing">
+              <el-icon><Refresh /></el-icon>
+              刷新
+            </el-button>
+            <el-button type="primary" @click="showEditDialog = true" v-if="hasWritePermission">
+              <el-icon><Edit /></el-icon>
+              编辑
+            </el-button>
+            <el-button type="danger" @click="handleDelete" v-if="hasWritePermission">
+              <el-icon><Delete /></el-icon>
+              删除
+            </el-button>
+          </div>
         </div>
-        <div class="header-right">
-          <el-button @click="handleRefresh" :loading="refreshing">
-            <el-icon><Refresh /></el-icon>
-            刷新
-          </el-button>
-          <el-button type="primary" @click="showEditDialog = true">
-            <el-icon><Edit /></el-icon>
-            编辑
-          </el-button>
-          <el-button type="danger" @click="handleDelete">
-            <el-icon><Delete /></el-icon>
-            删除
-          </el-button>
+        <div class="header-meta">
+          <div class="meta-item">
+            <span class="meta-label">命名空间</span>
+            <el-tag size="small">{{ resourceNamespace }}</el-tag>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">状态</span>
+            <el-tag :type="statusType" size="small">{{ statusText }}</el-tag>
+          </div>
+          <div class="meta-item">
+            <span class="meta-label">创建时间</span>
+            <span class="meta-value creation-time">
+              <el-icon><Clock /></el-icon>
+              {{ formatTime(resource?.metadata?.creationTimestamp) }}
+            </span>
+          </div>
         </div>
       </div>
       
@@ -652,7 +665,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { k8sAPI, clusterAPI } from '@/utils/api'
+import { k8sAPI, clusterAPI, authAPI } from '@/utils/api'
 import { getK8sIcon } from '@/assets/icons/index.js'
 import IconService from '@/assets/icons/IconService.vue'
 import IconPod from '@/assets/icons/IconPod.vue'
@@ -661,6 +674,7 @@ import IconIngress from '@/assets/icons/IconIngress.vue'
 import IconSecret from '@/assets/icons/IconSecret.vue'
 import IconConfigMap from '@/assets/icons/IconConfigMap.vue'
 import PodMetricsChart from '@/components/PodMetricsChart.vue'
+import { Clock } from '@element-plus/icons-vue'
 import jsYaml from 'js-yaml'
 
 const route = useRoute()
@@ -692,6 +706,8 @@ const editDataValue = ref('')
 const editingExistingKey = ref(false)
 const savingData = ref(false)
 let refreshInterval = null
+
+const hasWritePermission = ref(false)
 
 const clusterId = computed(() => route.params.id)
 
@@ -961,6 +977,19 @@ const fetchData = async () => {
     error.value = err.response?.data?.error || err.message || '加载失败'
   } finally {
     loading.value = false
+  }
+}
+
+const checkPermissions = async () => {
+  const id = clusterId.value
+  if (!id) return
+  
+  try {
+    const response = await authAPI.checkClusterPermission(id)
+    hasWritePermission.value = response.data.has_write
+  } catch (error) {
+    console.error('检查权限失败:', error)
+    hasWritePermission.value = false
   }
 }
 
@@ -1252,11 +1281,13 @@ const goBack = () => {
 
 onMounted(() => {
   fetchData()
+  checkPermissions()
   startLiveUpdate()
 })
 
 watch(() => route.fullPath, () => {
   fetchData()
+  checkPermissions()
   startLiveUpdate()
 })
 
@@ -1302,9 +1333,6 @@ onUnmounted(() => {
 }
 
 .page-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
   margin-bottom: 24px;
   padding: 20px;
   background: var(--bg-card);
@@ -1312,10 +1340,67 @@ onUnmounted(() => {
   border: 1px solid var(--border-color);
 }
 
+.header-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
 .header-left {
   display: flex;
   align-items: center;
   gap: 16px;
+}
+
+.title-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.header-right {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 32px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border-color);
+}
+
+.meta-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.meta-label {
+  font-size: 13px;
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.meta-value {
+  font-size: 13px;
+  color: var(--text-primary);
+}
+
+.creation-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-family: 'Courier New', monospace;
 }
 
 .back-btn {
@@ -1407,22 +1492,6 @@ onUnmounted(() => {
   font-weight: 600;
   color: var(--text-primary);
   margin-bottom: 8px;
-}
-
-.resource-meta {
-  display: flex;
-  gap: 8px;
-}
-
-.header-right {
-  display: flex;
-  gap: 12px;
-}
-
-.title-header {
-  display: flex;
-  align-items: center;
-  gap: 16px;
 }
 
 .title-icon {

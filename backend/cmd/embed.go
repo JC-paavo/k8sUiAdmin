@@ -33,17 +33,33 @@ func serveFrontend(r *gin.Engine) {
 			c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
 		}
 
-		fileServer.ServeHTTP(c.Writer, c.Request)
+		// 先检查文件是否存在
+		requestPath := strings.TrimPrefix(path, "/")
+		if requestPath == "" {
+			requestPath = "."
+		}
 
-		if c.Writer.Status() == 404 {
-			indexBytes, err := distFS.ReadFile("dist/index.html")
-			if err != nil {
-				c.String(http.StatusNotFound, "Not Found")
+		file, err := staticFiles.Open(requestPath)
+		if err == nil {
+			stat, statErr := file.Stat()
+			file.Close()
+			// 是文件才提供静态文件服务，是目录则 fallback 到 index.html
+			if statErr == nil && !stat.IsDir() {
+				fileServer.ServeHTTP(c.Writer, c.Request)
 				c.Abort()
 				return
 			}
-			c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
-			c.Abort()
 		}
+
+		// 文件不存在，返回 index.html 支持 SPA 路由
+		indexBytes, err := distFS.ReadFile("dist/index.html")
+		if err != nil {
+			c.String(http.StatusNotFound, "Not Found")
+			c.Abort()
+			return
+		}
+		c.Header("Cache-Control", "no-cache, no-store, must-revalidate")
+		c.Data(http.StatusOK, "text/html; charset=utf-8", indexBytes)
+		c.Abort()
 	})
 }

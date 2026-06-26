@@ -65,6 +65,8 @@ export const clusterAPI = {
 export const k8sAPI = {
   listNamespaces: (clusterId) => api.get(`/k8s/${clusterId}/namespaces`),
   getClusterResourceUsage: (clusterId) => api.get(`/k8s/${clusterId}/cluster/resource-usage`),
+  listNodes: (clusterId, page, pageSize) => 
+    api.get(`/k8s/${clusterId}/nodes`, { params: { page, pageSize } }),
   listDeployments: (clusterId, namespace) => 
     api.get(`/k8s/${clusterId}/deployments`, { params: { namespace } }),
   getDeployment: (clusterId, namespace, name) => 

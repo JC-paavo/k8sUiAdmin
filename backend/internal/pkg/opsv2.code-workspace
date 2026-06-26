@@ -1,0 +1,12 @@
+{
+	"folders": [
+		{
+			"path": "../../../../opsv2"
+		},
+		{
+			"name": "k8sUiAdmin",
+			"path": "../../.."
+		}
+	],
+	"settings": {}
+}

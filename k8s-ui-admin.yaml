@@ -11,20 +11,6 @@ metadata:
     name: k8s-ui-admin
 
 ---
-# Persistent Volume Claim for database
-apiVersion: v1
-kind: PersistentVolumeClaim
-metadata:
-  name: k8s-ui-admin-data
-  namespace: k8s-ui-admin
-spec:
-  accessModes:
-    - ReadWriteOnce
-  resources:
-    requests:
-      storage: 1Gi
-
----
 # ConfigMap for configuration
 apiVersion: v1
 kind: ConfigMap
@@ -35,6 +21,7 @@ data:
   ADMIN_PASSWORD: "admin"  # 修改此密码为你想要的密码
   GIN_MODE: "release"
   PORT: "8080"
+  DB_PATH: "/app/data/k8s_ui_admin.db"
 
 ---
 # Deployment
@@ -55,9 +42,10 @@ spec:
       labels:
         app: k8s-ui-admin
     spec:
+      nodeName: 172.23.251.48
       containers:
         - name: k8s-ui-admin
-          image: k8s-ui-admin:latest
+          image:  harbor.zhixueyun.com:5000/base/k8s-ui-admin:master-2026-05-31-2322
           imagePullPolicy: IfNotPresent  # 使用本地镜像，如果从 registry 拉取改为 Always
           ports:
             - containerPort: 8080
@@ -89,8 +77,8 @@ spec:
             periodSeconds: 5
       volumes:
         - name: data
-          persistentVolumeClaim:
-            claimName: k8s-ui-admin-data
+          hostPath:
+            path: /app/k8s-ui-admin-data
 
 ---
 # Service (ClusterIP for internal access)
@@ -100,7 +88,7 @@ metadata:
   name: k8s-ui-admin
   namespace: k8s-ui-admin
 spec:
-  type: ClusterIP
+  type: NodePort
   ports:
     - port: 8080
       targetPort: http
