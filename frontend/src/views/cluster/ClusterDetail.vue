@@ -42,6 +42,90 @@
         </div>
         
         <div class="info-section">
+          <div class="section-header">
+            <h3>节点列表</h3>
+            <div class="section-actions">
+              <el-button size="small" @click="fetchNodeList" :loading="nodeLoading">
+                <el-icon><Refresh /></el-icon>
+                刷新
+              </el-button>
+            </div>
+          </div>
+          <el-table
+            :data="nodeList"
+            v-loading="nodeLoading"
+            border
+            stripe
+            class="node-table"
+            :header-cell-style="{ background: 'var(--bg-secondary)', color: 'var(--text-primary)', textAlign: 'center' }"
+          >
+            <el-table-column prop="name" label="节点名称" min-width="200" />
+            <el-table-column prop="ip" label="IP" width="160" align="center">
+              <template #default="scope">
+                <code>{{ scope.row.ip || '-' }}</code>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="120" align="center">
+              <template #default="scope">
+                <el-tag :type="scope.row.status === 'Ready' ? 'success' : 'danger'" size="small">
+                  {{ scope.row.status }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="CPU 使用率" min-width="200">
+              <template #default="scope">
+                <div class="usage-cell">
+                  <el-progress
+                    :percentage="Math.round(scope.row.actual_cpu_percent || scope.row.cpu_percent || 0)"
+                    :color="getProgressColor(scope.row.actual_cpu_percent || scope.row.cpu_percent || 0)"
+                    :stroke-width="8"
+                  />
+                  <span class="usage-text">{{ (scope.row.actual_cpu_percent || scope.row.cpu_percent || 0).toFixed(1) }}%</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="内存使用率" min-width="200">
+              <template #default="scope">
+                <div class="usage-cell">
+                  <el-progress
+                    :percentage="Math.round(scope.row.actual_memory_percent || scope.row.memory_percent || 0)"
+                    :color="getProgressColor(scope.row.actual_memory_percent || scope.row.memory_percent || 0)"
+                    :stroke-width="8"
+                  />
+                  <span class="usage-text">{{ (scope.row.actual_memory_percent || scope.row.memory_percent || 0).toFixed(1) }}%</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column label="CPU" width="160" align="center">
+              <template #default="scope">
+                <span class="resource-detail">
+                  {{ (scope.row.actual_cpu_cores || scope.row.cpu_cores || 0).toFixed(2) }} / {{ (scope.row.cpu_capacity || 0).toFixed(1) }} 核
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="内存" width="200" align="center">
+              <template #default="scope">
+                <span class="resource-detail">
+                  {{ (scope.row.actual_memory_mi || scope.row.memory_mi || 0).toFixed(0) }} / {{ (scope.row.memory_capacity_mi || 0).toFixed(0) }} Mi
+                </span>
+              </template>
+            </el-table-column>
+          </el-table>
+          <div class="pagination-container" v-if="nodeTotal > 0">
+            <el-pagination
+              v-model:current-page="nodePage"
+              v-model:page-size="nodePageSize"
+              :page-sizes="[10, 20, 50, 100]"
+              :total="nodeTotal"
+              layout="total, sizes, prev, pager, next, jumper"
+              class="custom-pagination"
+              @size-change="fetchNodeList"
+              @current-change="fetchNodeList"
+            />
+          </div>
+        </div>
+
+        <div class="info-section">
           <h3>资源管理</h3>
           <div class="resource-grid">
             <div 
@@ -126,7 +210,7 @@ import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
-import { clusterAPI, userAPI } from '@/utils/api'
+import { clusterAPI, userAPI, k8sAPI } from '@/utils/api'
 import { k8sIcons } from '@/assets/icons/index.js'
 
 const route = useRoute()
@@ -140,6 +224,12 @@ const showPermissionModal = ref(false)
 const loading = ref(false)
 const permSubmitting = ref(false)
 const permFormRef = ref(null)
+
+const nodeList = ref([])
+const nodeTotal = ref(0)
+const nodePage = ref(1)
+const nodePageSize = ref(10)
+const nodeLoading = ref(false)
 
 const permissionForm = reactive({
   userId: '',
@@ -249,6 +339,31 @@ const fetchCluster = async () => {
   } finally {
     loading.value = false
   }
+}
+
+const fetchNodeList = async () => {
+  let clusterId = route.params.id
+  if (!clusterId) return
+  clusterId = Number(clusterId)
+  if (isNaN(clusterId) || clusterId <= 0) return
+
+  nodeLoading.value = true
+  try {
+    const response = await k8sAPI.listNodes(clusterId, nodePage.value, nodePageSize.value)
+    nodeList.value = response.data.items || []
+    nodeTotal.value = response.data.total || 0
+  } catch (error) {
+    console.error('获取节点列表失败:', error)
+    ElMessage.error('获取节点列表失败')
+  } finally {
+    nodeLoading.value = false
+  }
+}
+
+const getProgressColor = (percent) => {
+  if (percent >= 90) return '#f56c6c'
+  if (percent >= 70) return '#e6a23c'
+  return '#67c23a'
 }
 
 const fetchPermissions = async () => {
@@ -405,6 +520,7 @@ watch(
       fetchCluster()
       fetchPermissions()
       fetchUsers()
+      fetchNodeList()
     }
   }, 200)
 })
@@ -474,6 +590,60 @@ watch(
   font-size: 16px;
   color: #303133;
   margin-bottom: 16px;
+}
+
+.section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.section-header h3 {
+  margin-bottom: 0;
+}
+
+.section-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.node-table {
+  width: 100%;
+}
+
+.usage-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.usage-cell .el-progress {
+  flex: 1;
+}
+
+.usage-text {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  min-width: 50px;
+  text-align: right;
+}
+
+.resource-detail {
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-family: 'Courier New', monospace;
+}
+
+.pagination-container {
+  margin-top: 16px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.custom-pagination {
+  --el-pagination-hover-color: var(--primary-color);
 }
 
 .info-grid {

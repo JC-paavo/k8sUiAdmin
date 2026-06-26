@@ -39,10 +39,12 @@
           </div>
           <el-dropdown v-if="isAdmin" trigger="click">
             <el-icon class="more-icon"><MoreFilled /></el-icon>
-            <el-dropdown-menu>
-              <el-dropdown-item @click="editCluster(cluster)">编辑</el-dropdown-item>
-              <el-dropdown-item @click="deleteCluster(cluster?.id)" divided>删除</el-dropdown-item>
-            </el-dropdown-menu>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item @click="editCluster(cluster)">编辑</el-dropdown-item>
+                <el-dropdown-item @click="deleteCluster(cluster?.id)" divided>删除</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
           </el-dropdown>
         </div>
         
@@ -63,6 +65,11 @@
               <span class="meta-item">
                 <el-icon><FolderOpened /></el-icon>
                 {{ namespaceCounts[cluster?.id] !== undefined ? '命名空间: ' + namespaceCounts[cluster?.id] : '命名空间: ...' }}
+              </span>
+              <span class="meta-divider"></span>
+              <span class="meta-item">
+                <el-icon><Cpu /></el-icon>
+                {{ resourceUsage[cluster?.id]?.nodes !== undefined ? '节点: ' + resourceUsage[cluster?.id].nodes : '节点: ...' }}
               </span>
             </div>
             <p class="description" v-if="cluster?.description">{{ cluster.description }}</p>

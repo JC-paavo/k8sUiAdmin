@@ -104,6 +104,7 @@ func main() {
 		{
 			read.GET("/namespaces", k8sAPI.ListNamespaces)
 			read.GET("/cluster/resource-usage", k8sAPI.GetClusterResourceUsage)
+			read.GET("/nodes", k8sAPI.ListNodes)
 			read.GET("/deployments", k8sAPI.ListDeployments)
 			read.GET("/deployments/:namespace/:name", k8sAPI.GetDeployment)
 			read.GET("/deployments/:namespace/:name/events", k8sAPI.GetDeploymentEvents)

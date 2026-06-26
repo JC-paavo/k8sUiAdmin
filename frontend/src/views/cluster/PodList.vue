@@ -120,28 +120,32 @@
           </el-table-column>
           <el-table-column prop="metadata.creationTimestamp" label="创建时间" width="180">
             <template #default="scope">
-              {{ formatTime(scope.row.metadata.creationTimestamp) }}
+              <span class="creation-time-text">{{ formatTime(scope.row.metadata.creationTimestamp) }}</span>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="320" fixed="right" :cell-style="{ textAlign: 'center' }">
+          <el-table-column label="操作" width="150" align="center">
             <template #default="scope">
               <div class="action-buttons">
-                <el-button size="small" @click="openExec(scope.row)" class="action-btn exec-btn" :disabled="!isPodRunning(scope.row)">
-                  <el-icon><Monitor /></el-icon>
-                  终端
-                </el-button>
-                <el-button size="small" @click="viewLogs(scope.row)" class="action-btn log-btn">
-                  <el-icon><Document /></el-icon>
-                  日志
-                </el-button>
-                <el-button size="small" @click="viewEvents(scope.row)" class="action-btn event-btn">
-                  <el-icon><Document /></el-icon>
-                  事件
-                </el-button>
-                <el-button size="small" danger @click="handleDelete(scope.row)" v-if="hasWritePermission" class="action-btn delete-btn">
-                  <el-icon><Delete /></el-icon>
-                  删除
-                </el-button>
+                <el-tooltip content="终端" placement="top">
+                  <el-button size="small" icon-only @click="openExec(scope.row)" class="action-btn exec-btn" :disabled="!isPodRunning(scope.row)">
+                    <el-icon><Monitor /></el-icon>
+                  </el-button>
+                </el-tooltip>
+                <el-tooltip content="日志" placement="top">
+                  <el-button size="small" icon-only @click="viewLogs(scope.row)" class="action-btn log-btn">
+                    <el-icon><Document /></el-icon>
+                  </el-button>
+                </el-tooltip>
+                <el-tooltip content="事件" placement="top">
+                  <el-button size="small" icon-only @click="viewEvents(scope.row)" class="action-btn event-btn">
+                    <el-icon><Document /></el-icon>
+                  </el-button>
+                </el-tooltip>
+                <el-tooltip content="删除" placement="top">
+                  <el-button size="small" icon-only danger @click="handleDelete(scope.row)" v-if="hasWritePermission" class="action-btn delete-btn">
+                    <el-icon><Delete /></el-icon>
+                  </el-button>
+                </el-tooltip>
               </div>
             </template>
           </el-table-column>
@@ -880,16 +884,25 @@ onMounted(async () => {
   }
 }
 
+.creation-time-text {
+  white-space: nowrap;
+  font-family: 'Courier New', monospace;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
 .action-buttons {
   display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex-wrap: nowrap;
+  justify-content: center;
 }
 
 .action-btn {
-  border-radius: 8px;
+  border-radius: 6px;
   font-size: 12px;
   padding: 4px 8px;
+  white-space: nowrap;
 }
 
 .log-btn {

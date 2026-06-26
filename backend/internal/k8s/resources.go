@@ -433,6 +433,7 @@ func ListNamespaces(cluster *model.Cluster) ([]corev1.Namespace, error) {
 
 type NodeResourceUsage struct {
 	Name               string  `json:"name"`
+	IP                 string  `json:"ip"`
 	CPUCores           float64 `json:"cpu_cores"`
 	CPUCapacity        float64 `json:"cpu_capacity"`
 	CPUPercent         float64 `json:"cpu_percent"`
@@ -510,6 +511,7 @@ func GetClusterResourceUsage(cluster *model.Cluster) (*ClusterResourceUsage, err
 		allocMem := float64(allocatableMem) / (1024 * 1024)
 
 		var status string
+		nodeIP := ""
 		for _, condition := range node.Status.Conditions {
 			if condition.Type == corev1.NodeReady && condition.Status == corev1.ConditionTrue {
 				status = "Ready"
@@ -519,9 +521,24 @@ func GetClusterResourceUsage(cluster *model.Cluster) (*ClusterResourceUsage, err
 		if status == "" {
 			status = "NotReady"
 		}
+		for _, addr := range node.Status.Addresses {
+			if addr.Type == corev1.NodeInternalIP {
+				nodeIP = addr.Address
+				break
+			}
+		}
+		if nodeIP == "" {
+			for _, addr := range node.Status.Addresses {
+				if addr.Type == corev1.NodeExternalIP {
+					nodeIP = addr.Address
+					break
+				}
+			}
+		}
 
 		nodeUsage := NodeResourceUsage{
 			Name:             node.Name,
+			IP:               nodeIP,
 			CPUCores:         allocCPU,
 			CPUCapacity:      totalCPU,
 			MemoryMi:         allocMem,
@@ -722,6 +739,36 @@ func GetDaemonSetEvents(cluster *model.Cluster, namespace, daemonSetName string)
 
 func GetResourceAsJSON(resource interface{}) ([]byte, error) {
 	return json.MarshalIndent(resource, "", "  ")
+}
+
+type NodeListResult struct {
+	Total int               `json:"total"`
+	Items []NodeResourceUsage `json:"items"`
+}
+
+func ListNodesWithUsage(cluster *model.Cluster, page, pageSize int) (*NodeListResult, error) {
+	usage, err := GetClusterResourceUsage(cluster)
+	if err != nil {
+		return nil, err
+	}
+
+	total := len(usage.NodeDetails)
+
+	start := (page - 1) * pageSize
+	end := start + pageSize
+	if start > total {
+		start = total
+	}
+	if end > total {
+		end = total
+	}
+
+	items := usage.NodeDetails[start:end]
+
+	return &NodeListResult{
+		Total: total,
+		Items: items,
+	}, nil
 }
 
 type DeploymentHistoryItem struct {

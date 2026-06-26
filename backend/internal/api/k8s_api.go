@@ -256,6 +256,35 @@ func (api *K8sAPI) GetClusterResourceUsage(c *gin.Context) {
 	c.JSON(http.StatusOK, usage)
 }
 
+func (api *K8sAPI) ListNodes(c *gin.Context) {
+	cluster, err := api.getCluster(c)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "集群ID格式错误"})
+		return
+	}
+
+	page := 1
+	pageSize := 10
+	if pageStr := c.Query("page"); pageStr != "" {
+		if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
+			page = p
+		}
+	}
+	if pageSizeStr := c.Query("pageSize"); pageSizeStr != "" {
+		if ps, err := strconv.Atoi(pageSizeStr); err == nil && ps > 0 {
+			pageSize = ps
+		}
+	}
+
+	result, err := k8s.ListNodesWithUsage(cluster, page, pageSize)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, result)
+}
+
 func (api *K8sAPI) CreateDaemonSet(c *gin.Context) {
 	cluster, err := api.getCluster(c)
 	if err != nil {
