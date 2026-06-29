@@ -20,9 +20,9 @@ type Claims struct {
 
 func GenerateToken(userID uint, username, role string) (string, error) {
 	nowTime := time.Now()
-	expireHours, err := strconv.Atoi(os.Getenv("JWT_EXPIRE_HOURS"))
-	if err != nil {
-		return "", err
+	expireHours := 24 // 默认24小时
+	if hours, err := strconv.Atoi(os.Getenv("JWT_EXPIRE_HOURS")); err == nil && hours > 0 {
+		expireHours = hours
 	}
 	expireTime := nowTime.Add(time.Duration(expireHours) * time.Hour)
 
