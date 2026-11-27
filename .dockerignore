@@ -1,0 +1,7 @@
+.git
+.gitignore
+k8s-ui-admin
+frontend/node_modules
+frontend/dist
+backend/cmd/dist
+backend/data

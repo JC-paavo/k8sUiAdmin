@@ -42,8 +42,11 @@
         <div class="toolbar-left">
           <el-select 
             v-model="selectedNamespace" 
-            placeholder="选择命名空间"
+            placeholder="选择或输入命名空间"
             class="namespace-select"
+            filterable
+            allow-create
+            default-first-option
             clearable
             @change="handleNamespaceChange"
           >
