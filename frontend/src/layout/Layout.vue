@@ -1,6 +1,6 @@
 <template>
   <div class="layout-container">
-    <div class="sidebar">
+    <div class="sidebar" v-if="!isClusterDetail">
       <div class="sidebar-header">
         <div class="logo">
           <div class="logo-icon">
@@ -36,6 +36,11 @@
         <router-link v-if="isAdmin" to="/users" class="nav-item" :class="{ active: route.path.startsWith('/users') }">
           <el-icon><User /></el-icon>
           <span>用户管理</span>
+        </router-link>
+
+        <router-link v-if="isAdmin" to="/audit" class="nav-item" :class="{ active: route.path.startsWith('/audit') }">
+          <el-icon><Tickets /></el-icon>
+          <span>审计记录</span>
         </router-link>
       </nav>
 
@@ -73,7 +78,7 @@
       </div>
     </div>
 
-    <div class="main-content">
+    <div class="main-content" :class="{ 'fullscreen-content': isClusterDetail }">
       <router-view />
     </div>
 
@@ -85,7 +90,7 @@
 import { ref, computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { HomeFilled, Grid, User, MoreFilled, Key, SwitchButton } from '@element-plus/icons-vue'
+import { HomeFilled, Grid, User, MoreFilled, Key, SwitchButton, Tickets } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import ChangePassword from './ChangePassword.vue'
 
@@ -96,6 +101,9 @@ const showChangePassword = ref(false)
 const isAdmin = computed(() => authStore.user.value?.role === 'admin')
 const userName = computed(() => authStore.user.value?.username || '')
 const userRole = computed(() => authStore.user.value?.role === 'admin' ? 'Administrator' : 'User')
+
+// 集群详情（/clusters/:id）全屏展示：隐藏主侧边栏，点击"返回集群列表"后自动恢复
+const isClusterDetail = computed(() => /^\/clusters\/\d+/.test(route.path))
 
 const handleCommand = async (command) => {
   if (command === 'change-password') {
@@ -305,8 +313,17 @@ const handleCommand = async (command) => {
 .main-content {
   flex: 1;
   margin-left: 260px;
+  /* 允许 flex 子项收缩、阻止宽表格把页面撑出横向滚动（表格自身内部滚动） */
+  min-width: 0;
+  overflow-x: hidden;
   min-height: 100vh;
   padding: 32px;
   animation: fadeIn 0.3s ease;
+}
+
+/* 集群详情全屏模式：占满整个内容区，收紧留白 */
+.main-content.fullscreen-content {
+  margin-left: 0;
+  padding: 16px;
 }
 </style>

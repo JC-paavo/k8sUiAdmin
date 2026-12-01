@@ -4,6 +4,8 @@ import (
 	"encoding/base64"
 	"fmt"
 	"gopkg.in/yaml.v3"
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	metricsclientset "k8s.io/metrics/pkg/client/clientset/versioned"
@@ -59,6 +61,58 @@ func GetMetricsClient(cluster *model.Cluster) (*metricsclientset.Clientset, erro
 
 func RemoveMetricsClient(clusterID uint) {
 	delete(metricsClients, clusterID)
+}
+
+// dynamicClients 用于访问已被新版本 client-go 移除 typed 客户端的老版本 API（如 extensions/v1beta1 Ingress）
+var dynamicClients = make(map[uint]*dynamic.DynamicClient)
+
+func GetDynamicClient(cluster *model.Cluster) (*dynamic.DynamicClient, error) {
+	if client, ok := dynamicClients[cluster.ID]; ok {
+		return client, nil
+	}
+
+	config, err := buildConfig(cluster)
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := dynamic.NewForConfig(config)
+	if err != nil {
+		return nil, err
+	}
+
+	dynamicClients[cluster.ID] = client
+	return client, nil
+}
+
+func RemoveDynamicClient(clusterID uint) {
+	delete(dynamicClients, clusterID)
+}
+
+// discoveryClients 用于探测集群中 CRD（如 Gateway API）是否可用及其 API 版本
+var discoveryClients = make(map[uint]*discovery.DiscoveryClient)
+
+func GetDiscoveryClient(cluster *model.Cluster) (*discovery.DiscoveryClient, error) {
+	if client, ok := discoveryClients[cluster.ID]; ok {
+		return client, nil
+	}
+
+	config, err := buildConfig(cluster)
+	if err != nil {
+		return nil, err
+	}
+
+	client, err := discovery.NewDiscoveryClientForConfig(config)
+	if err != nil {
+		return nil, err
+	}
+
+	discoveryClients[cluster.ID] = client
+	return client, nil
+}
+
+func RemoveDiscoveryClient(clusterID uint) {
+	delete(discoveryClients, clusterID)
 }
 
 // Kubeconfig represents the structure of a kubeconfig file

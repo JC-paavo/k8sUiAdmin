@@ -36,8 +36,7 @@ const connect = () => {
   ws.onopen = () => {
     if (term && fitAddon) {
       fitAddon.fit()
-      const dims = { cols: term.cols, rows: term.rows }
-      ws.send(JSON.stringify(dims))
+      sendResize()
     }
   }
 
@@ -59,13 +58,17 @@ const connect = () => {
   }
 }
 
+// 以二进制帧发送终端尺寸，后端识别为 resize 控制指令，不会混入 stdin 输入
+const sendResize = () => {
+  if (ws && ws.readyState === WebSocket.OPEN && term) {
+    ws.send(new TextEncoder().encode(JSON.stringify({ cols: term.cols, rows: term.rows })))
+  }
+}
+
 const handleResize = () => {
   if (fitAddon) {
     fitAddon.fit()
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      const dims = { cols: term.cols, rows: term.rows }
-      ws.send(JSON.stringify(dims))
-    }
+    sendResize()
   }
 }
 

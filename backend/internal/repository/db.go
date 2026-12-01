@@ -48,6 +48,12 @@ func InitDB(dbPath string, adminPassword string) error {
 		log.Printf("Warning: failed to ensure cluster columns: %v", err)
 	}
 
+	// 确保集群权限表有 resource_type 列（内置权限/自定义资源级权限）
+	err = ensurePermissionResourceTypeColumn()
+	if err != nil {
+		log.Printf("Warning: failed to ensure permission resource_type column: %v", err)
+	}
+
 	err = ensureIndexes()
 	if err != nil {
 		log.Printf("Warning: failed to ensure indexes: %v", err)
@@ -88,6 +94,21 @@ func ensureClusterColumns() error {
 	return nil
 }
 
+// ensurePermissionResourceTypeColumn 确保集群权限表有 resource_type 列
+// （GORM AutoMigrate 可能不会为已有表添加新列，与 ensureClusterColumns 同款 pragma 检查模式）
+func ensurePermissionResourceTypeColumn() error {
+	var count int64
+	DB.Raw("SELECT COUNT(*) FROM pragma_table_info('cluster_permissions') WHERE name = 'resource_type'").Scan(&count)
+	if count == 0 {
+		log.Println("Adding resource_type column to cluster_permissions table")
+		DB.Exec("ALTER TABLE cluster_permissions ADD COLUMN resource_type VARCHAR(50) NOT NULL DEFAULT '*'")
+	}
+
+	// 兜底：历史数据（含 AutoMigrate 新增列后为空值的记录）统一刷为内置权限标记
+	DB.Exec("UPDATE cluster_permissions SET resource_type = '*' WHERE resource_type = ''")
+	return nil
+}
+
 func ensureDefaultAdmin(password string) error {
 	var admin model.User
 	result := DB.Where("username = ?", "admin").First(&admin)
@@ -122,6 +143,8 @@ func ensureIndexes() error {
 		"CREATE INDEX IF NOT EXISTS idx_cluster_permissions_user_id ON cluster_permissions(user_id)",
 		"CREATE INDEX IF NOT EXISTS idx_cluster_permissions_cluster_id ON cluster_permissions(cluster_id)",
 		"CREATE INDEX IF NOT EXISTS idx_cluster_permissions_user_cluster ON cluster_permissions(user_id, cluster_id)",
+		// 同一用户同一集群同一资源类型仅一条权限记录（权限记录删除为硬删除，不会残留软删行）
+		"CREATE UNIQUE INDEX IF NOT EXISTS idx_cluster_permissions_user_cluster_resource ON cluster_permissions(user_id, cluster_id, resource_type)",
 
 		// Pod指标查询: GetPodMetrics 按 cluster+namespace+pod+时间 组合查询
 		"CREATE INDEX IF NOT EXISTS idx_pod_metrics_lookup ON pod_metrics(cluster_id, namespace, pod_name, collected_at)",

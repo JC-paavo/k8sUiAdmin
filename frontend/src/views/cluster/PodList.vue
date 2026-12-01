@@ -89,7 +89,7 @@
           class="resource-table"
           :header-cell-style="{ background: 'var(--bg-secondary)', color: 'var(--text-primary)', textAlign: 'center' }"
         >
-          <el-table-column prop="metadata.name" label="名称" min-width="250">
+          <el-table-column prop="metadata.name" label="名称" min-width="160" show-overflow-tooltip>
             <template #default="scope">
               <span class="clickable-name" @click="viewResource(scope.row)">
                 <IconPod :size="16" />
@@ -97,8 +97,8 @@
               </span>
             </template>
           </el-table-column>
-          <el-table-column prop="metadata.namespace" label="命名空间" width="150" />
-          <el-table-column label="状态" width="180">
+          <el-table-column prop="metadata.namespace" label="命名空间" width="110" />
+          <el-table-column label="状态" width="130">
             <template #default="scope">
               <div class="pod-status">
                 <span :class="['status-dot', getPodStatusClass(scope.row)]"></span>
@@ -106,22 +106,22 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="节点" width="150">
+          <el-table-column label="节点" width="130" show-overflow-tooltip>
             <template #default="scope">
               <el-tag size="small" type="info">{{ scope.row.spec.nodeName || '-' }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="Pod IP" width="140">
+          <el-table-column label="Pod IP" width="120">
             <template #default="scope">
               <code class="pod-ip">{{ scope.row.status?.podIP || '-' }}</code>
             </template>
           </el-table-column>
-          <el-table-column label="容器数" width="100">
+          <el-table-column label="容器数" width="80">
             <template #default="scope">
               <span>{{ scope.row.spec.containers?.length || 0 }}</span>
             </template>
           </el-table-column>
-          <el-table-column prop="metadata.creationTimestamp" label="创建时间" width="180">
+          <el-table-column prop="metadata.creationTimestamp" label="创建时间" width="160">
             <template #default="scope">
               <span class="creation-time-text">{{ formatTime(scope.row.metadata.creationTimestamp) }}</span>
             </template>
@@ -279,6 +279,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Delete, Document, Monitor } from '@element-plus/icons-vue'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
+import { checkResourcePermission } from '@/utils/permissions'
 import IconPod from '@/assets/icons/IconPod.vue'
 import WebTerminal from '@/components/WebTerminal.vue'
 
@@ -361,15 +362,10 @@ const checkPermissions = async () => {
   id = Number(id)
   if (isNaN(id) || id <= 0) return
   
-  try {
-    const response = await authAPI.checkClusterPermission(id)
-    hasReadPermission.value = response.data.has_read
-    hasWritePermission.value = response.data.has_write
-  } catch (error) {
-    console.error('检查权限失败:', error)
-    hasReadPermission.value = false
-    hasWritePermission.value = false
-  }
+  // 合并内置权限与自定义资源级权限（自定义 write 包含 read）
+  const { hasRead, hasWrite } = await checkResourcePermission(id, 'pods')
+  hasReadPermission.value = hasRead
+  hasWritePermission.value = hasWrite
 }
 
 const getPodStatus = (row) => {

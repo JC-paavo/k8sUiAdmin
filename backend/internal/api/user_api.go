@@ -55,8 +55,9 @@ func (api *UserAPI) CheckClusterPermission(c *gin.Context) {
 	userRole, _ := c.Get("role")
 	if userRole == "admin" {
 		c.JSON(http.StatusOK, gin.H{
-			"has_read":  true,
-			"has_write": true,
+			"has_read":           true,
+			"has_write":          true,
+			"custom_permissions": []model.ClusterPermission{},
 		})
 		return
 	}
@@ -73,9 +74,20 @@ func (api *UserAPI) CheckClusterPermission(c *gin.Context) {
 		return
 	}
 
+	// 自定义资源级权限列表（供前端侧边栏菜单按权限过滤）
+	customPermissions, err := api.userService.GetUserCustomPermissions(userID.(uint), uint(clusterID))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if customPermissions == nil {
+		customPermissions = []model.ClusterPermission{}
+	}
+
 	c.JSON(http.StatusOK, gin.H{
-		"has_read":  hasRead,
-		"has_write": hasWrite,
+		"has_read":           hasRead,
+		"has_write":          hasWrite,
+		"custom_permissions": customPermissions,
 	})
 }
 

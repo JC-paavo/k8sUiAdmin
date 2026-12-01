@@ -348,6 +348,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
+import { checkResourcePermission, resourceTypeFromRoute } from '@/utils/permissions'
 
 const route = useRoute()
 const router = useRouter()
@@ -460,16 +461,10 @@ const checkPermissions = async () => {
     return
   }
   
-  try {
-    console.log('检查集群权限, clusterId:', id)
-    const response = await authAPI.checkClusterPermission(id)
-    hasReadPermission.value = response.data.has_read
-    hasWritePermission.value = response.data.has_write
-  } catch (error) {
-    console.error('检查权限失败:', error)
-    hasReadPermission.value = false
-    hasWritePermission.value = false
-  }
+  // 合并内置权限与自定义资源级权限（自定义 write 包含 read，通用路由按资源类型合并）
+  const { hasRead, hasWrite } = await checkResourcePermission(id, resourceTypeFromRoute(route.path))
+  hasReadPermission.value = hasRead
+  hasWritePermission.value = hasWrite
 }
 
 const podContainers = computed(() => {

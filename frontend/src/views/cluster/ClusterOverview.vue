@@ -1,5 +1,5 @@
 <template>
-  <div class="cluster-detail-page">
+  <div class="cluster-overview-page">
     <div v-if="cluster" class="page-content">
       <div class="page-header">
         <div>
@@ -14,7 +14,8 @@
         </div>
       </div>
       
-      <div class="cluster-info">
+      <el-tabs v-model="activeTab" class="cluster-tabs">
+        <el-tab-pane label="基本信息" name="basic">
         <div class="info-section">
           <h3>基本信息</h3>
           <div class="info-grid">
@@ -40,7 +41,50 @@
             </div>
           </div>
         </div>
-        
+
+        </el-tab-pane>
+
+        <el-tab-pane label="证书信息" name="certificates">
+        <div class="info-section">
+          <div class="section-header">
+            <h3>证书信息</h3>
+            <div class="section-actions">
+              <el-button size="small" @click="fetchCertificates" :loading="certLoading">
+                <el-icon><Refresh /></el-icon>
+                刷新
+              </el-button>
+            </div>
+          </div>
+          <el-table
+            :data="certificates"
+            v-loading="certLoading"
+            border
+            stripe
+            class="cert-table"
+            :header-cell-style="{ background: 'var(--bg-secondary)', color: 'var(--text-primary)', textAlign: 'center' }"
+          >
+            <el-table-column prop="name" label="证书名称" min-width="180" />
+            <el-table-column label="到期时间" width="200" align="center">
+              <template #default="scope">{{ scope.row.error ? '-' : formatCertTime(scope.row.not_after) }}</template>
+            </el-table-column>
+            <el-table-column label="剩余天数" width="130" align="center">
+              <template #default="scope">{{ scope.row.error ? '-' : formatDaysRemaining(scope.row) }}</template>
+            </el-table-column>
+            <el-table-column label="状态" width="120" align="center">
+              <template #default="scope">
+                <el-tooltip :disabled="!scope.row.error" :content="scope.row.error" placement="top">
+                  <el-tag size="small" :type="getCertStatusType(scope.row)">
+                    {{ getCertStatusText(scope.row) }}
+                  </el-tag>
+                </el-tooltip>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        </el-tab-pane>
+
+        <el-tab-pane label="节点列表" name="nodes">
         <div class="info-section">
           <div class="section-header">
             <h3>节点列表</h3>
@@ -110,6 +154,16 @@
                 </span>
               </template>
             </el-table-column>
+            <el-table-column label="kubelet 证书到期" width="180" align="center">
+              <template #default="scope">
+                <el-tooltip v-if="!scope.row.kubelet_cert_not_after" content="节点不可达或探测失败" placement="top">
+                  <span>-</span>
+                </el-tooltip>
+                <span v-else class="cert-expiry" :class="getCertExpiryClass(scope.row.kubelet_cert_not_after)">
+                  {{ formatCertTime(scope.row.kubelet_cert_not_after) }}
+                </span>
+              </template>
+            </el-table-column>
           </el-table>
           <div class="pagination-container" v-if="nodeTotal > 0">
             <el-pagination
@@ -125,28 +179,10 @@
           </div>
         </div>
 
+        </el-tab-pane>
+
+        <el-tab-pane v-if="isAdmin" label="用户权限" name="permissions">
         <div class="info-section">
-          <h3>资源管理</h3>
-          <div class="resource-grid">
-            <div 
-              v-for="resource in resourceTypes" 
-              :key="resource.type"
-              class="resource-card"
-              @click="goToResource(resource.type)"
-            >
-              <div class="resource-icon">
-                <component :is="resource.icon" :size="22" />
-              </div>
-              <div class="resource-info">
-                <h4>{{ resource.label }}</h4>
-                <p>{{ resource.description }}</p>
-              </div>
-              <el-icon name="ChevronRight" class="arrow-icon" />
-            </div>
-          </div>
-        </div>
-        
-        <div class="info-section" v-if="isAdmin">
           <h3>用户权限</h3>
           <div class="permissions-header">
             <span>已授权用户</span>
@@ -154,31 +190,47 @@
           </div>
           <div class="permissions-list">
             <div 
-              v-for="perm in permissions" 
-              :key="perm.user_id"
+              v-for="permGroup in permissionsByUser" 
+              :key="permGroup.userId"
               class="permission-item"
             >
               <div class="perm-info">
-                <span class="username">{{ perm.user?.username }}</span>
-                <span class="perm-badge" :class="perm.permission">
-                  {{ perm.permission === 'write' ? '完全权限' : '只读权限' }}
+                <span class="username">{{ permGroup.username }}</span>
+                <!-- 内置权限（resource_type='*'：只读/完全权限） -->
+                <span v-if="permGroup.builtin" class="perm-badge" :class="permGroup.builtin.permission">
+                  {{ permGroup.builtin.permission === 'write' ? '完全权限' : '只读权限' }}
+                </span>
+                <!-- 自定义资源级权限 chips（资源类型 · 只读/读写） -->
+                <span
+                  v-for="custom in permGroup.custom"
+                  :key="custom.id"
+                  class="custom-perm-chip"
+                >
+                  {{ RESOURCE_TYPE_MAP[custom.resource_type] || custom.resource_type }} · {{ PERMISSION_LEVEL_LABELS[custom.permission] || custom.permission }}
+                  <el-icon class="chip-close" @click="removeCustomPermission(custom)"><Close /></el-icon>
                 </span>
               </div>
-              <el-button size="small" @click="removePermission(perm.user_id)" danger>移除</el-button>
+              <el-button 
+                v-if="permGroup.builtin"
+                size="small" 
+                @click="removePermission(permGroup.userId)" 
+                danger
+              >移除</el-button>
             </div>
           </div>
           <div v-if="permissions.length === 0" class="empty-permissions">
             <p>暂无授权用户</p>
           </div>
         </div>
-      </div>
+        </el-tab-pane>
+      </el-tabs>
     </div>
     
     <div v-else class="loading-state">
       <el-loading text="加载中..." />
     </div>
     
-    <el-dialog title="添加用户权限" v-model="showPermissionModal" width="400px" @open="onPermDialogOpen">
+    <el-dialog title="添加用户权限" v-model="showPermissionModal" width="480px" @open="onPermDialogOpen">
       <el-form ref="permFormRef" :model="permissionForm" :rules="permissionRules" label-width="80px">
         <el-form-item label="用户" prop="userId">
           <el-select v-model="permissionForm.userId" placeholder="请选择用户" filterable>
@@ -190,12 +242,45 @@
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="权限" prop="permission">
+        <el-form-item label="权限类型" prop="permType">
+          <el-radio-group v-model="permissionForm.permType">
+            <el-radio value="builtin">内置权限</el-radio>
+            <el-radio value="custom">自定义权限</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <!-- 内置权限：只读 / 完全权限（全资源生效） -->
+        <el-form-item v-if="permissionForm.permType === 'builtin'" label="权限" prop="permission">
           <el-select v-model="permissionForm.permission" placeholder="请选择权限">
             <el-option label="只读" value="read" />
             <el-option label="完全权限" value="write" />
           </el-select>
         </el-form-item>
+        <!-- 自定义权限：具体资源类型（可多选）+ 只读/读写 -->
+        <template v-else>
+          <el-form-item label="资源类型" prop="resourceTypes">
+            <el-select
+              v-model="permissionForm.resourceTypes"
+              placeholder="请选择资源类型（可多选）"
+              multiple
+              collapse-tags
+              collapse-tags-tooltip
+              filterable
+            >
+              <el-option 
+                v-for="rt in RESOURCE_TYPES" 
+                :key="rt.value" 
+                :label="rt.label" 
+                :value="rt.value" 
+              />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="权限" prop="permission">
+            <el-select v-model="permissionForm.permission" placeholder="请选择权限">
+              <el-option label="只读" value="read" />
+              <el-option label="读写" value="write" />
+            </el-select>
+          </el-form-item>
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="showPermissionModal = false">取消</el-button>
@@ -211,13 +296,14 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useAuthStore } from '@/stores/auth'
 import { clusterAPI, userAPI, k8sAPI } from '@/utils/api'
-import { k8sIcons } from '@/assets/icons/index.js'
+import { RESOURCE_TYPES, RESOURCE_TYPE_MAP, PERMISSION_LEVEL_LABELS } from '@/constants/resourceTypes'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
 const cluster = ref(null)
+const activeTab = ref('basic') // 概览页 Tab：基本信息/证书信息/节点列表/用户权限
 const permissions = ref([])
 const availableUsers = ref([])
 const showPermissionModal = ref(false)
@@ -233,7 +319,9 @@ const nodeLoading = ref(false)
 
 const permissionForm = reactive({
   userId: '',
-  permission: 'read'
+  permType: 'builtin', // builtin = 内置权限（只读/完全权限）；custom = 自定义资源级权限
+  permission: 'read',
+  resourceTypes: [] // 自定义权限选中的资源类型（可多选）
 })
 
 const permissionRules = {
@@ -243,16 +331,27 @@ const permissionRules = {
 
 const isAdmin = computed(() => authStore.user.value?.role === 'admin')
 
-const resourceTypes = [
-  { type: 'deployments', label: 'Deployment', description: '管理无状态应用', icon: k8sIcons.deployments },
-  { type: 'statefulsets', label: 'StatefulSet', description: '管理有状态应用', icon: k8sIcons.statefulsets },
-  { type: 'daemonsets', label: 'DaemonSet', description: '管理节点守护进程', icon: k8sIcons.daemonsets },
-  { type: 'services', label: 'Service', description: '管理网络服务', icon: k8sIcons.services },
-  { type: 'ingresses', label: 'Ingress', description: '管理入口流量', icon: k8sIcons.ingresses },
-  { type: 'configmaps', label: 'ConfigMap', description: '管理配置数据', icon: k8sIcons.configmaps },
-  { type: 'secrets', label: 'Secret', description: '管理密钥凭证', icon: k8sIcons.secrets },
-  { type: 'pods', label: 'Pod', description: '管理容器实例', icon: k8sIcons.pods }
-]
+// 权限记录按用户分组：内置权限（resource_type='*'）单条展示 + 自定义资源权限 chips 列表
+const permissionsByUser = computed(() => {
+  const groups = new Map()
+  for (const perm of permissions.value) {
+    if (!groups.has(perm.user_id)) {
+      groups.set(perm.user_id, {
+        userId: perm.user_id,
+        username: perm.user?.username || `用户 ${perm.user_id}`,
+        builtin: null,
+        custom: []
+      })
+    }
+    const group = groups.get(perm.user_id)
+    if (perm.resource_type === '*') {
+      group.builtin = perm
+    } else {
+      group.custom.push(perm)
+    }
+  }
+  return Array.from(groups.values())
+})
 
 const getStatusText = (status) => {
   const texts = {
@@ -261,50 +360,6 @@ const getStatusText = (status) => {
     error: '连接失败'
   }
   return texts[status] || status
-}
-
-const goToResource = (type) => {
-  console.log('goToResource 被调用, type:', type, '当前路由参数:', route.params)
-  
-  let clusterId = route.params.id
-  
-  if (!clusterId) {
-    ElMessage.error('集群ID无效')
-    return
-  }
-  
-  clusterId = Number(clusterId)
-  if (isNaN(clusterId) || clusterId <= 0) {
-    ElMessage.error('集群ID无效')
-    return
-  }
-  
-  console.log('准备跳转到资源页面, clusterId:', clusterId, 'type:', type)
-  
-  // 跳转到独立的资源列表页面
-  const routes = {
-    deployments: `/clusters/${clusterId}/deployments`,
-    statefulsets: `/clusters/${clusterId}/statefulsets`,
-    daemonsets: `/clusters/${clusterId}/daemonsets`,
-    services: `/clusters/${clusterId}/services`,
-    ingresses: `/clusters/${clusterId}/ingresses`,
-    configmaps: `/clusters/${clusterId}/configmaps`,
-    secrets: `/clusters/${clusterId}/secrets`,
-    pods: `/clusters/${clusterId}/pods`
-  }
-  
-  const targetRoute = routes[type]
-  if (!targetRoute) {
-    ElMessage.error('未知的资源类型')
-    return
-  }
-  
-  try {
-    router.push(targetRoute)
-  } catch (error) {
-    console.error('跳转失败:', error)
-    ElMessage.error('页面跳转失败')
-  }
 }
 
 const fetchCluster = async () => {
@@ -320,8 +375,6 @@ const fetchCluster = async () => {
     }
   }
   
-  console.log('fetchCluster - clusterId:', clusterId, '原始值:', route.params.id, '类型:', typeof route.params.id)
-  
   if (!clusterId) {
     console.error('集群ID为空')
     ElMessage.error('集群ID无效')
@@ -331,7 +384,6 @@ const fetchCluster = async () => {
   loading.value = true
   try {
     const response = await clusterAPI.get(clusterId)
-    console.log('获取到的集群详情:', response.data)
     cluster.value = response.data
   } catch (error) {
     console.error('获取集群信息失败:', error)
@@ -364,6 +416,70 @@ const getProgressColor = (percent) => {
   if (percent >= 90) return '#f56c6c'
   if (percent >= 70) return '#e6a23c'
   return '#67c23a'
+}
+
+// ------------------------- 证书信息 -------------------------
+
+const certificates = ref([])
+const certLoading = ref(false)
+
+// 预警阈值：剩余 ≤30 天橙色、过期红色（集群证书与 kubelet 证书统一）
+const CERT_WARN_DAYS = 30
+
+const fetchCertificates = async () => {
+  let clusterId = route.params.id
+  if (!clusterId) return
+  clusterId = Number(clusterId)
+  if (isNaN(clusterId) || clusterId <= 0) return
+
+  certLoading.value = true
+  try {
+    const response = await clusterAPI.getCertificates(clusterId)
+    certificates.value = response.data.certificates || []
+  } catch (error) {
+    console.error('获取证书信息失败:', error)
+  } finally {
+    certLoading.value = false
+  }
+}
+
+const formatCertTime = (value) => {
+  if (!value) return '-'
+  return new Date(value).toLocaleString('zh-CN', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit'
+  })
+}
+
+const formatDaysRemaining = (cert) => {
+  const days = cert.days_remaining
+  if (days < 0) return `已过期 ${-days} 天`
+  if (days === 0) return '今天到期'
+  return `${days} 天`
+}
+
+const getCertStatusType = (cert) => {
+  if (cert.error) return 'info'
+  if (cert.expired || cert.days_remaining < 0) return 'danger'
+  if (cert.days_remaining <= CERT_WARN_DAYS) return 'warning'
+  return 'success'
+}
+
+const getCertStatusText = (cert) => {
+  if (cert.error) return '获取失败'
+  if (cert.days_remaining < 0) return '已过期'
+  if (cert.days_remaining <= CERT_WARN_DAYS) return '即将过期'
+  return '正常'
+}
+
+const getCertExpiryClass = (notAfter) => {
+  const days = Math.floor((new Date(notAfter).getTime() - Date.now()) / 86400000)
+  if (days < 0) return 'cert-expired'
+  if (days <= CERT_WARN_DAYS) return 'cert-warning'
+  return 'cert-ok'
 }
 
 const fetchPermissions = async () => {
@@ -422,13 +538,40 @@ const handleAddPermission = async () => {
     return
   }
   
+  // 自定义权限必须选择资源类型（支持多选）
+  if (permissionForm.permType === 'custom' && permissionForm.resourceTypes.length === 0) {
+    ElMessage.error('请选择资源类型')
+    return
+  }
+  
   try {
     permSubmitting.value = true
-    await clusterAPI.addPermission(clusterId, permissionForm.userId, permissionForm.permission)
-    ElMessage.success('权限添加成功')
+    if (permissionForm.permType === 'builtin') {
+      // 内置权限 resource_type 固定传 '*'（全资源生效）
+      await clusterAPI.addPermission(clusterId, permissionForm.userId, permissionForm.permission, '*')
+      ElMessage.success('权限添加成功')
+    } else {
+      // 自定义权限：多选资源类型逐条提交（后端按 user+cluster+resource_type 幂等 upsert）
+      const failed = []
+      for (const resourceType of permissionForm.resourceTypes) {
+        try {
+          await clusterAPI.addPermission(clusterId, permissionForm.userId, permissionForm.permission, resourceType)
+        } catch (error) {
+          const label = RESOURCE_TYPE_MAP[resourceType] || resourceType
+          failed.push(`${label}（${error.response?.data?.error || '添加失败'}）`)
+        }
+      }
+      if (failed.length > 0) {
+        ElMessage.warning(`部分权限添加失败：${failed.join('、')}`)
+      } else {
+        ElMessage.success(`已添加 ${permissionForm.resourceTypes.length} 项权限`)
+      }
+    }
     showPermissionModal.value = false
     permissionForm.userId = ''
+    permissionForm.permType = 'builtin'
     permissionForm.permission = 'read'
+    permissionForm.resourceTypes = []
     await fetchPermissions()
   } catch (error) {
     ElMessage.error(error.response?.data?.error || '添加失败')
@@ -439,6 +582,41 @@ const handleAddPermission = async () => {
 
 const onPermDialogOpen = () => {
   fetchUsers()
+}
+
+// 移除自定义资源级权限（resource_type 为具体资源类型的记录）
+const removeCustomPermission = async (perm) => {
+  let clusterId = route.params.id
+  if (!clusterId) {
+    ElMessage.error('集群ID无效')
+    return
+  }
+  
+  clusterId = Number(clusterId)
+  if (isNaN(clusterId) || clusterId <= 0) {
+    ElMessage.error('集群ID无效')
+    return
+  }
+  
+  try {
+    await ElMessageBox.confirm(
+      `确定要移除该用户的 ${RESOURCE_TYPE_MAP[perm.resource_type] || perm.resource_type} ${PERMISSION_LEVEL_LABELS[perm.permission] || perm.permission} 权限吗？`,
+      '提示',
+      {
+        confirmButtonText: '确定',
+        cancelButtonText: '取消',
+        type: 'warning'
+      }
+    )
+    
+    await clusterAPI.removePermission(clusterId, perm.user_id, perm.resource_type)
+    ElMessage.success('权限已移除')
+    await fetchPermissions()
+  } catch (error) {
+    if (error !== 'cancel') {
+      ElMessage.error('移除失败')
+    }
+  }
 }
 
 const removePermission = async (userId) => {
@@ -508,6 +686,8 @@ watch(
       fetchCluster()
       fetchPermissions()
       fetchUsers()
+      fetchNodeList()
+      fetchCertificates()
     }
   },
   { immediate: true }
@@ -521,15 +701,33 @@ watch(
       fetchPermissions()
       fetchUsers()
       fetchNodeList()
+      fetchCertificates()
     }
   }, 200)
 })
 </script>
 
 <style scoped>
-.cluster-detail-page {
-  max-width: 1000px;
-  margin: 0 auto;
+.cluster-overview-page {
+  max-width: 1400px;
+}
+
+/* 概览页 Tab 容器：卡片化背景 */
+.cluster-tabs {
+  background: var(--bg-primary, white);
+  border-radius: 12px;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
+  padding: 8px 24px 24px;
+}
+
+.cluster-tabs .el-tabs__header {
+  margin-bottom: 20px;
+}
+
+.cluster-tabs .info-section {
+  box-shadow: none;
+  padding: 0;
+  background: transparent;
 }
 
 .page-header {
@@ -580,7 +778,7 @@ watch(
 }
 
 .info-section {
-  background: white;
+  background: var(--bg-primary, white);
   padding: 24px;
   border-radius: 12px;
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.08);
@@ -636,6 +834,29 @@ watch(
   font-family: 'Courier New', monospace;
 }
 
+.cert-table {
+  width: 100%;
+}
+
+.cert-expiry {
+  font-size: 12px;
+  font-family: 'Courier New', monospace;
+}
+
+.cert-ok {
+  color: var(--text-secondary);
+}
+
+.cert-warning {
+  color: #e6a23c;
+  font-weight: 600;
+}
+
+.cert-expired {
+  color: #f56c6c;
+  font-weight: 600;
+}
+
 .pagination-container {
   margin-top: 16px;
   display: flex;
@@ -670,56 +891,6 @@ watch(
 .info-item span {
   font-size: 14px;
   color: #303133;
-}
-
-.resource-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-
-.resource-card {
-  display: flex;
-  align-items: center;
-  padding: 16px;
-  border: 1px solid #e4e7ed;
-  border-radius: 8px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.resource-card:hover {
-  border-color: #3b82f6;
-  background: #f8fafc;
-}
-
-.resource-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 8px;
-  background: #e8f4fd;
-  color: #3b82f6;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  margin-right: 12px;
-}
-
-.resource-info h4 {
-  font-size: 14px;
-  color: #303133;
-  margin-bottom: 2px;
-}
-
-.resource-info p {
-  font-size: 12px;
-  color: #909399;
-}
-
-.arrow-icon {
-  margin-left: auto;
-  color: #909399;
 }
 
 .permissions-header {
@@ -771,6 +942,28 @@ watch(
 .perm-badge.write {
   background: #dcfce7;
   color: #16a34a;
+}
+
+/* 自定义资源级权限 chip */
+.custom-perm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.custom-perm-chip .chip-close {
+  cursor: pointer;
+  font-size: 12px;
+  border-radius: 2px;
+}
+
+.custom-perm-chip .chip-close:hover {
+  color: #f56c6c;
 }
 
 .empty-permissions {

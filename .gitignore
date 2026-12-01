@@ -5,6 +5,7 @@ frontend/.vite/
 # 构建产物
 frontend/dist/
 backend/cmd/dist/
+backend/data
 k8s-ui-admin
 k8s-ui-admin.exe
 
@@ -26,6 +27,7 @@ cmd-linux*
 # IDE
 .vscode/
 .idea/
+.trae/
 *.swp
 *.swo
 
