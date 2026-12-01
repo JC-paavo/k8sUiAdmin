@@ -50,7 +50,7 @@ spec:
       nodeName: 172.23.251.48
       containers:
         - name: k8s-ui-admin
-          image:  harbor.zhixueyun.com:5000/base/k8s-ui-admin:20261201-2124-x86
+          image:  harbor.zhixueyun.com:5000/base/k8s-ui-admin:20261201-2214-x86
           imagePullPolicy: IfNotPresent  # 使用本地镜像，如果从 registry 拉取改为 Always
           ports:
             - containerPort: 8080
