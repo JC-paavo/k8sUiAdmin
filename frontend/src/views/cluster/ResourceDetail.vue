@@ -746,7 +746,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { confirmDeleteByName } from '@/utils/confirmDelete'
+import { confirmDelete, confirmDeleteByName } from '@/utils/confirmDelete'
 import { k8sAPI, clusterAPI, authAPI } from '@/utils/api'
 import { checkResourcePermission, resourceTypeFromRoute } from '@/utils/permissions'
 import { getK8sIcon } from '@/assets/icons/index.js'
@@ -1533,9 +1533,12 @@ const handleUpdate = async () => {
 }
 
 const handleDelete = async () => {
-  if (!await confirmDeleteByName(resourceName.value, resourceTypeLabel.value)) {
-    return
-  }
+  // 仅这些类型需要输入资源名称确认
+  const nameConfirmTypes = ['deployments', 'statefulsets', 'daemonsets', 'clusterroles', 'clusterrolebindings', 'storageclasses']
+  const confirmed = nameConfirmTypes.includes(resourceType.value)
+    ? await confirmDeleteByName(resourceName.value, resourceTypeLabel.value)
+    : await confirmDelete(resourceName.value, resourceTypeLabel.value)
+  if (!confirmed) return
 
   try {
     

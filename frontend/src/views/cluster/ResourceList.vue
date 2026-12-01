@@ -346,7 +346,7 @@
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { confirmDeleteByName } from '@/utils/confirmDelete'
+import { confirmDelete, confirmDeleteByName } from '@/utils/confirmDelete'
 import { useAuthStore } from '@/stores/auth'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
 import { checkResourcePermission, resourceTypeFromRoute } from '@/utils/permissions'
@@ -667,9 +667,12 @@ const handleDelete = async (resource) => {
     return
   }
   
-  if (!await confirmDeleteByName(resource.metadata.name, resourceTypeLabel.value)) {
-    return
-  }
+  // Deployment / StatefulSet 需输入资源名称确认，其余资源只需普通确认
+  const needNameConfirm = ['deployments', 'statefulsets'].includes(resourceType.value)
+  const confirmed = needNameConfirm
+    ? await confirmDeleteByName(resource.metadata.name, resourceTypeLabel.value)
+    : await confirmDelete(resource.metadata.name, resourceTypeLabel.value)
+  if (!confirmed) return
 
   try {
     

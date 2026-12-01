@@ -268,7 +268,7 @@ spec:
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { confirmDeleteByName } from '@/utils/confirmDelete'
+import { confirmDelete } from '@/utils/confirmDelete'
 import IconPVC from '@/assets/icons/IconPVC.vue'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
 import { checkResourcePermission } from '@/utils/permissions'
@@ -439,7 +439,7 @@ const handleDelete = async (resource) => {
     return
   }
 
-  if (!await confirmDeleteByName(resource.metadata.name, 'PVC')) {
+  if (!await confirmDelete(resource.metadata.name, 'PVC')) {
     return
   }
 

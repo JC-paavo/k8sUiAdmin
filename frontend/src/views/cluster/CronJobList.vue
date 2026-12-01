@@ -271,7 +271,7 @@ spec:
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { confirmDeleteByName } from '@/utils/confirmDelete'
+import { confirmDelete } from '@/utils/confirmDelete'
 import IconCronJob from '@/assets/icons/IconCronJob.vue'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
 import { checkResourcePermission } from '@/utils/permissions'
@@ -467,7 +467,7 @@ const handleDelete = async (resource) => {
     return
   }
 
-  if (!await confirmDeleteByName(resource.metadata.name, 'CronJob')) {
+  if (!await confirmDelete(resource.metadata.name, 'CronJob')) {
     return
   }
 

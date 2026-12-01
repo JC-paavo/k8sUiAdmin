@@ -289,7 +289,7 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { confirmDeleteByName } from '@/utils/confirmDelete'
+import { confirmDelete } from '@/utils/confirmDelete'
 import IconGateway from '@/assets/icons/IconGateway.vue'
 import IconHTTPRoute from '@/assets/icons/IconHTTPRoute.vue'
 import IconReferenceGrant from '@/assets/icons/IconReferenceGrant.vue'
@@ -562,7 +562,7 @@ const handleDelete = async (resource) => {
     return
   }
 
-  if (!await confirmDeleteByName(resource.metadata.name, resourceConfigs[activeResource.value].label)) {
+  if (!await confirmDelete(resource.metadata.name, resourceConfigs[activeResource.value].label)) {
     return
   }
 

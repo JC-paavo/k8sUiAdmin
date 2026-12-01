@@ -203,7 +203,7 @@ data:
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { confirmDeleteByName } from '@/utils/confirmDelete'
+import { confirmDelete } from '@/utils/confirmDelete'
 import IconConfigMap from '@/assets/icons/IconConfigMap.vue'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
 import { checkResourcePermission } from '@/utils/permissions'
@@ -335,7 +335,7 @@ const handleDelete = async (resource) => {
     return
   }
   
-  if (!await confirmDeleteByName(resource.metadata.name, 'ConfigMap')) {
+  if (!await confirmDelete(resource.metadata.name, 'ConfigMap')) {
     return
   }
 
