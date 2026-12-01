@@ -288,7 +288,8 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { confirmDeleteByName } from '@/utils/confirmDelete'
 import IconGateway from '@/assets/icons/IconGateway.vue'
 import IconHTTPRoute from '@/assets/icons/IconHTTPRoute.vue'
 import IconReferenceGrant from '@/assets/icons/IconReferenceGrant.vue'
@@ -561,16 +562,11 @@ const handleDelete = async (resource) => {
     return
   }
 
+  if (!await confirmDeleteByName(resource.metadata.name, resourceConfigs[activeResource.value].label)) {
+    return
+  }
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除 ${resourceConfigs[activeResource.value].label} ${resource.metadata.name} 吗？`,
-      '提示',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
 
     await k8sAPI.deleteGatewayResource(
       id,

@@ -520,6 +520,7 @@ docker run -d -p 8080:8080 -v k8s-data:/app/data k8s-ui-admin
 - 使用 `ref` 和 `reactive` 进行组件状态管理
 - 使用 `computed` 进行派生状态管理
 - 权限 UI：管理员可见管理功能按钮，普通用户隐藏
+- 危险删除操作统一使用 `@/utils/confirmDelete` 的 `confirmDeleteByName(name, label)`：弹窗要求输入与资源名称完全一致的内容才允许删除（K8s 资源删除与集群删除均适用）
 
 ### 权限设计
 

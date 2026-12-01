@@ -271,6 +271,7 @@ spec:
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { confirmDeleteByName } from '@/utils/confirmDelete'
 import IconCronJob from '@/assets/icons/IconCronJob.vue'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
 import { checkResourcePermission } from '@/utils/permissions'
@@ -466,16 +467,11 @@ const handleDelete = async (resource) => {
     return
   }
 
+  if (!await confirmDeleteByName(resource.metadata.name, 'CronJob')) {
+    return
+  }
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除 CronJob ${resource.metadata.name} 吗？`,
-      '提示',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
 
     await k8sAPI.deleteCronJob(
       id,

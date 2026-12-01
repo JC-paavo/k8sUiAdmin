@@ -345,7 +345,8 @@
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { confirmDeleteByName } from '@/utils/confirmDelete'
 import { useAuthStore } from '@/stores/auth'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
 import { checkResourcePermission, resourceTypeFromRoute } from '@/utils/permissions'
@@ -666,16 +667,11 @@ const handleDelete = async (resource) => {
     return
   }
   
+  if (!await confirmDeleteByName(resource.metadata.name, resourceTypeLabel.value)) {
+    return
+  }
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除 ${resource.metadata.name} 吗？`,
-      '提示',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
     
     const deleteFn = {
       deployments: k8sAPI.deleteDeployment,

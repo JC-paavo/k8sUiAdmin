@@ -42,7 +42,7 @@
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item @click="editCluster(cluster)">编辑</el-dropdown-item>
-                <el-dropdown-item @click="deleteCluster(cluster?.id)" divided>删除</el-dropdown-item>
+                <el-dropdown-item @click="deleteCluster(cluster)" divided>删除</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -118,7 +118,7 @@
         <div class="card-actions">
           <el-button size="small" @click="goToDetail(cluster?.id)">查看详情</el-button>
           <el-button size="small" plain @click="refreshCluster(cluster?.id)">刷新状态</el-button>
-          <el-button v-if="isAdmin" size="small" text type="danger" @click="deleteCluster(cluster?.id)">
+          <el-button v-if="isAdmin" size="small" text type="danger" @click="deleteCluster(cluster)">
             删除
           </el-button>
         </div>
@@ -304,7 +304,8 @@
 <script setup>
 import { ref, reactive, computed, watch, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { confirmDeleteByName } from '@/utils/confirmDelete'
 import { useAuthStore } from '@/stores/auth'
 import { useClusterStore } from '@/stores/cluster'
 import { clusterAPI, k8sAPI } from '@/utils/api'
@@ -465,19 +466,13 @@ const handleCancelEdit = () => {
   editClusterForm.description = ''
 }
 
-const deleteCluster = async (id) => {
+const deleteCluster = async (cluster) => {
+  if (!await confirmDeleteByName(cluster?.alias || cluster?.name, '集群')) {
+    return
+  }
+
   try {
-    await ElMessageBox.confirm(
-      '确定要删除这个集群吗？',
-      '提示',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
-    
-    await clusterAPI.delete(id)
+    await clusterAPI.delete(cluster.id)
     await fetchClusters()
     ElMessage.success('删除成功')
   } catch (error) {

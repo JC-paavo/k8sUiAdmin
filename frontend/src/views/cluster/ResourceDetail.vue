@@ -746,6 +746,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { confirmDeleteByName } from '@/utils/confirmDelete'
 import { k8sAPI, clusterAPI, authAPI } from '@/utils/api'
 import { checkResourcePermission, resourceTypeFromRoute } from '@/utils/permissions'
 import { getK8sIcon } from '@/assets/icons/index.js'
@@ -1532,16 +1533,11 @@ const handleUpdate = async () => {
 }
 
 const handleDelete = async () => {
+  if (!await confirmDeleteByName(resourceName.value, resourceTypeLabel.value)) {
+    return
+  }
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除 ${resourceName.value} 吗？此操作不可恢复。`,
-      '警告',
-      {
-        confirmButtonText: '确定删除',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
     
     const id = clusterId.value
     const type = resourceType.value
