@@ -158,18 +158,20 @@
           </template>
           <div class="labels-section">
             <h4>标签</h4>
-            <div class="label-list" v-if="Object.keys(resource?.metadata?.labels || {}).length > 0">
-              <el-tag v-for="(value, key) in resource?.metadata?.labels" :key="key" class="label-tag">
-                {{ key }}: {{ value }}
-              </el-tag>
+            <div class="label-rows" v-if="Object.keys(resource?.metadata?.labels || {}).length > 0">
+              <div v-for="(value, key) in resource?.metadata?.labels" :key="key" class="label-row">
+                <span class="label-key">{{ key }}</span>
+                <span class="label-value">{{ value }}</span>
+              </div>
             </div>
             <p v-else class="empty-text">无标签</p>
-            
+
             <h4>注解</h4>
-            <div class="label-list" v-if="Object.keys(resource?.metadata?.annotations || {}).length > 0">
-              <el-tag v-for="(value, key) in resource?.metadata?.annotations" :key="key" type="info" class="label-tag annotation">
-                {{ key }}: {{ value }}
-              </el-tag>
+            <div class="label-rows" v-if="Object.keys(resource?.metadata?.annotations || {}).length > 0">
+              <div v-for="(value, key) in resource?.metadata?.annotations" :key="key" class="label-row annotation">
+                <span class="label-key">{{ key }}</span>
+                <span class="label-value">{{ value }}</span>
+              </div>
             </div>
             <p v-else class="empty-text">无注解</p>
           </div>
@@ -306,13 +308,13 @@
                   </el-table-column>
                   <el-table-column label="服务名称" min-width="180">
                     <template #default="scope">
-                      <span>{{ scope.row.backend?.service?.name || '-' }}</span>
+                      <span>{{ scope.row.backend?.service?.name || scope.row.backend?.serviceName || '-' }}</span>
                     </template>
                   </el-table-column>
                   <el-table-column label="服务端口" width="120">
                     <template #default="scope">
                       <el-tag size="small" type="warning">
-                        {{ scope.row.backend?.service?.port?.number || scope.row.backend?.service?.port?.name || '-' }}
+                        {{ scope.row.backend?.service?.port?.number || scope.row.backend?.service?.port?.name || scope.row.backend?.servicePort || '-' }}
                       </el-tag>
                     </template>
                   </el-table-column>
@@ -949,21 +951,34 @@ const resourceSummary = computed(() => {
       })
     }
     case 'roles':
-    case 'clusterroles':
-      // RBAC 角色：展示规则摘要与聚合标签
+    case 'clusterroles': {
+      // RBAC 规则与聚合配置位于对象顶层（不在 spec 下）
+      const rules = resource.value?.rules || spec.rules || []
+      const selectors = resource.value?.aggregationRule?.clusterRoleSelectors
+        || spec.aggregationRule?.clusterRoleSelectors
+        || []
+      // 聚合标签：拼接 clusterRoleSelectors 的 matchLabels
+      const selectorText = selectors
+        .map(sel => Object.entries(sel.matchLabels || {}).map(([k, v]) => `${k}=${v}`).join(','))
+        .filter(Boolean)
+        .join('; ')
       return [
-        { label: '规则数', value: String((spec.rules || []).length) },
-        { label: '聚合标签', value: (spec.aggregationRule?.clusterRoleSelectors || []).length > 0 ? '聚合角色' : '-' },
-        { label: '权限范围', value: (spec.rules || []).map(r => (r.verbs || []).includes('*') ? '完全权限' : '受限权限').slice(0, 1)[0] || '-' }
+        { label: '规则数', value: String(rules.length) },
+        { label: '权限范围', value: rules.length === 0 ? '-' : rules.some(r => (r.verbs || []).includes('*')) ? '完全权限' : '受限权限' },
+        { label: '聚合标签', value: selectorText || '-' }
       ]
+    }
     case 'rolebindings':
-    case 'clusterrolebindings':
-      // RBAC 绑定：展示角色引用与绑定主体
+    case 'clusterrolebindings': {
+      // 角色引用与绑定主体位于对象顶层（不在 spec 下）
+      const roleRef = resource.value?.roleRef || spec.roleRef
+      const subjects = resource.value?.subjects || spec.subjects || []
       return [
-        { label: '角色引用', value: spec.roleRef ? `${spec.roleRef.kind}/${spec.roleRef.name}` : '-' },
-        { label: '主体数', value: String((spec.subjects || []).length) },
-        { label: '绑定主体', value: (spec.subjects || []).slice(0, 3).map(s => `${s.kind}/${s.name}`).join(', ') || '-' }
+        { label: '角色引用', value: roleRef ? `${roleRef.kind}/${roleRef.name}` : '-' },
+        { label: '主体数', value: String(subjects.length) },
+        { label: '绑定主体', value: subjects.map(s => `${s.kind}/${s.name}`).join(', ') || '-' }
       ]
+    }
     default:
       return []
   }
@@ -1921,20 +1936,38 @@ onUnmounted(() => {
   margin-top: 0;
 }
 
-.label-list {
+.label-rows {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
 }
 
-.label-tag {
-  margin: 4px;
+.label-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  border-bottom: 1px dashed var(--border-color, #ebeef5);
 }
 
-.label-tag.annotation {
-  max-width: 300px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.label-row:last-child {
+  border-bottom: none;
+}
+
+.label-key {
+  flex: 0 0 auto;
+  min-width: 180px;
+  max-width: 45%;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.label-value {
+  flex: 1;
+  color: var(--text-primary);
+  word-break: break-all;
+  white-space: pre-wrap;
 }
 
 .empty-text {
