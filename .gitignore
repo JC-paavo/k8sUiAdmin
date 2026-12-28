@@ -34,3 +34,6 @@ cmd-linux*
 # 操作系统
 .DS_Store
 Thumbs.db
+
+# 本地推送脚本
+push-all.sh
