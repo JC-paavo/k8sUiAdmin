@@ -40,8 +40,11 @@
         <div class="toolbar-left">
           <el-select 
             v-model="selectedNamespace" 
-            placeholder="选择命名空间"
+            placeholder="选择或输入命名空间"
             class="namespace-select"
+            filterable
+            allow-create
+            default-first-option
             clearable
             @change="handleNamespaceChange"
           >
@@ -199,9 +202,11 @@ data:
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { confirmDelete } from '@/utils/confirmDelete'
 import IconSecret from '@/assets/icons/IconSecret.vue'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
+import { checkResourcePermission } from '@/utils/permissions'
 import jsYaml from 'js-yaml'
 
 const route = useRoute()
@@ -251,15 +256,10 @@ const checkPermissions = async () => {
   id = Number(id)
   if (isNaN(id) || id <= 0) return
   
-  try {
-    const response = await authAPI.checkClusterPermission(id)
-    hasReadPermission.value = response.data.has_read
-    hasWritePermission.value = response.data.has_write
-  } catch (error) {
-    console.error('检查权限失败:', error)
-    hasReadPermission.value = false
-    hasWritePermission.value = false
-  }
+  // 合并内置权限与自定义资源级权限（自定义 write 包含 read）
+  const { hasRead, hasWrite } = await checkResourcePermission(id, 'secrets')
+  hasReadPermission.value = hasRead
+  hasWritePermission.value = hasWrite
 }
 
 const formatTime = (timestamp) => {
@@ -335,16 +335,11 @@ const handleDelete = async (resource) => {
     return
   }
   
+  if (!await confirmDelete(resource.metadata.name, 'Secret')) {
+    return
+  }
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除 Secret ${resource.metadata.name} 吗？`,
-      '提示',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
     
     await k8sAPI.deleteSecret(
       id, 

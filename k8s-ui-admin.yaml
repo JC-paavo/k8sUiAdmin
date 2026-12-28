@@ -18,7 +18,7 @@ metadata:
   name: k8s-ui-admin-config
   namespace: k8s-ui-admin
 data:
-  ADMIN_PASSWORD: "admin"  # 修改此密码为你想要的密码
+  ADMIN_PASSWORD: "xxxx"  # 修改此密码为你想要的密码
   GIN_MODE: "release"
   PORT: "8080"
   DB_PATH: "/app/data/k8s_ui_admin.db"
@@ -26,6 +26,7 @@ data:
   JWT_EXPIRE_HOURS: "24"
   METRICS_COLLECT_INTERVAL: "60"
   METRICS_RETENTION_MINUTES: "10"
+  AUDIT_RETENTION_DAYS: "10"
 
 ---
 # Deployment
@@ -49,7 +50,7 @@ spec:
       nodeName: 172.23.251.48
       containers:
         - name: k8s-ui-admin
-          image:  harbor.zhixueyun.com:5000/base/k8s-ui-admin:master-2026-05-31-2322
+          image:  harbor.zhixueyun.com:5000/base/k8s-ui-admin:20261202-1234-x86
           imagePullPolicy: IfNotPresent  # 使用本地镜像，如果从 registry 拉取改为 Always
           ports:
             - containerPort: 8080

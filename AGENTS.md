@@ -48,10 +48,13 @@ k8sUiAdmin/
 │   ├── internal/
 │   │   ├── api/               # HTTP API 处理器
 │   │   │   ├── k8s_api.go    # Kubernetes 资源 API + Pod Metrics API
+│   │   │   ├── rbac_api.go   # RBAC 资源 API（Role/ClusterRole/RoleBinding/ClusterRoleBinding）
+│   │   │   ├── audit_api.go  # 审计日志列表/导出 API（管理员）
 │   │   │   ├── user_api.go   # 用户管理 API
 │   │   │   └── cluster_api.go # 集群管理 API（含 checkClusterAccess 权限辅助方法）
 │   │   ├── middleware/        # HTTP 中间件
-│   │   │   └── auth.go       # JWT 认证中间件
+│   │   │   ├── auth.go       # JWT 认证中间件
+│   │   │   └── audit.go      # 审计中间件（write/admin 路由组自动记录变更操作）
 │   │   ├── model/            # 数据模型
 │   │   │   └── models.go     # 数据库模型（含 PodMetrics、gorm.DeletedAt 软删除）
 │   │   ├── repository/        # 数据访问层
@@ -59,10 +62,14 @@ k8sUiAdmin/
 │   │   ├── service/          # 业务逻辑层
 │   │   │   ├── user_service.go
 │   │   │   ├── cluster_service.go
-│   │   │   └── pod_metrics.go # Pod Metrics 定时采集器（含配置项和过期清理）
+│   │   │   ├── pod_metrics.go # Pod Metrics 定时采集器（含配置项和过期清理）
+│   │   │   └── audit_retention.go # 审计日志保留期清理（AUDIT_RETENTION_DAYS，启动时+每小时）
 │   │   ├── k8s/              # Kubernetes 客户端
 │   │   │   ├── client.go     # K8s 客户端初始化（含 GetMetricsClient）
-│   │   │   └── resources.go  # K8s 资源操作
+│   │   │   ├── resources.go  # K8s 资源操作
+│   │   │   ├── rbac_resources.go # RBAC 资源操作（rbac/v1，自 v1.8 稳定无需版本回退）
+│   │   │   ├── ingress_compat.go # Ingress 老版本兼容（<1.19 回退 extensions/v1beta1）
+│   │   │   └── cronjob_compat.go # CronJob 老版本兼容（<1.21 回退 batch/v1beta1）
 │   │   └── pkg/              # 共享包
 │   │       └── jwt.go        # JWT 工具
 │   ├── data/                 # 数据库文件
@@ -97,11 +104,18 @@ k8sUiAdmin/
 │   │   │   ├── Dashboard.vue
 │   │   │   ├── cluster/
 │   │   │   │   ├── ClusterList.vue
-│   │   │   │   ├── ClusterDetail.vue
+│   │   │   │   ├── ClusterShell.vue      # 集群详情侧边栏 Shell（左侧分组菜单 + 右侧 router-view）
+│   │   │   │   ├── ClusterOverview.vue   # 集群概览（基本信息/证书/节点/权限，路由 clusters/:id 默认子页）
 │   │   │   │   ├── ResourceList.vue
-│   │   │   │   ├── ResourceDetail.vue
+│   │   │   │   ├── ResourceDetail.vue    # 通用资源详情页（含 Job 关联 Pod、集群级资源适配）
 │   │   │   │   ├── DeploymentList.vue / PodList.vue / ...
-│   │   │   │   └── (各资源独立列表页面)
+│   │   │   │   ├── JobList.vue / CronJobList.vue / PvcList.vue / PvList.vue
+│   │   │   │   ├── StorageClassList.vue / ServiceAccountList.vue
+│   │   │   │   ├── ResourceQuotaList.vue / LimitRangeList.vue
+│   │   │   │   ├── RoleList.vue / ClusterRoleList.vue / RoleBindingList.vue / ClusterRoleBindingList.vue
+│   │   │   │   └── (各资源独立列表页面，均挂在 ClusterShell children 下)
+│   │   │   ├── audit/
+│   │   │   │   └── AuditLogs.vue # 审计记录页（管理员，筛选/表格/分页/CSV导出）
 │   │   │   └── user/
 │   │   │       ├── UserList.vue
 │   │   │       ├── UserCreate.vue
@@ -147,14 +161,31 @@ k8sUiAdmin/
 - 搜索过滤和分页
 - 权限访问控制：管理员可见全部集群，普通用户仅可见已授权的集群
 
+### 2.1 集群详情页结构（侧边栏 Shell）
+
+- `clusters/:id` 为父路由，组件 `ClusterShell.vue`：左侧二级侧边栏（集群名 + 状态 + 分组菜单 + 返回集群列表），右侧 `<router-view />` 内容区
+- 菜单分组：概览 / 工作负载（Pod、Deployment、StatefulSet、DaemonSet、Job、CronJob）/ 网络与流量（Service、Ingress、Gateway API）/ 配置管理（ConfigMap、Secret）/ 存储（PVC、PV、StorageClass）/ 配额与账号（ResourceQuota、LimitRange、ServiceAccount）/ 权限与访问（Role、ClusterRole、RoleBinding、ClusterRoleBinding）
+- 默认子路由 `''` → `ClusterOverview.vue`（原 ClusterDetail 拆分而来，改为 4 个 Tab 页：基本信息 / 证书信息 / 节点列表 / 用户权限）
+- 所有子页面 URL 路径与改版前保持一致（如 `/clusters/1/deployments`），仅渲染层级变化
+- 新资源详情统一走通用路由 `resources/:type/:namespace/:name`；集群级资源（PV、StorageClass）namespace 传 `-`
+
 ### 3. 资源管理
 
 - **命名空间：** 列表和切换
 - **部署 (Deployment)：** 创建、读取、更新、删除、扩缩容、历史版本
 - **有状态副本集 (StatefulSet)：** 查询、事件
 - **守护进程集 (DaemonSet)：** CRUD、事件
+- **任务 (Job)：** CRUD、事件、详情页关联 Pod 列表（`job-name` 标签查询，可跳转 Pod 详情）
+- **定时任务 (CronJob)：** CRUD、事件、挂起/恢复（`spec.suspend`），<1.21 集群自动回退 batch/v1beta1
+- **持久卷声明 (PVC)：** CRUD、事件、容量/StorageClass/绑定 PV 展示
+- **持久卷 (PV)：** CRUD、事件、集群级资源（无命名空间）
+- **存储类 (StorageClass)：** CRUD、事件、集群级资源、默认 StorageClass 标识
+- **服务账号 (ServiceAccount)：** CRUD（无事件入口）
+- **资源配额 (ResourceQuota)：** CRUD、事件、配额使用摘要（used/hard）
+- **限制范围 (LimitRange)：** CRUD、事件、限制项摘要
+- **角色/绑定 (RBAC)：** Role/RoleBinding（命名空间级）与 ClusterRole/ClusterRoleBinding（集群级）CRUD，列表展示规则数/角色引用/绑定主体摘要；rbac/v1 自 v1.8 稳定，无需老版本回退
 - **服务 (Service)：** 创建、读取、更新、删除、NodePort 展示
-- **入口 (Ingress)：** 创建、读取、更新、删除、路由规则
+- **入口 (Ingress)：** 创建、读取、更新、删除、路由规则，<1.19 集群自动回退 extensions/v1beta1
 - **配置映射 (ConfigMap)：** 创建、读取、编辑、删除
 - **密钥 (Secret)：** 创建、读取、编辑、删除
 - **容器组 (Pod)：** 列表、删除、多容器日志、日志下载、事件
@@ -177,11 +208,20 @@ k8sUiAdmin/
 
 ### 5. 权限系统
 
-- 集群级权限（只读/读写）
-- 管理员 vs 普通用户角色
-- 管理员自动拥有所有集群的所有权限
+- **两层权限模型**（`cluster_permissions.resource_type` 区分）：
+  - **内置权限**（`resource_type='*'`）：原「只读 / 完全权限」，对该集群全部资源生效
+  - **自定义资源级权限**（`resource_type=<具体资源类型>`）：按 21 类资源逐一授权（pods/deployments/.../clusterrolebindings），只读或读写
+  - 两者**独立生效**：用户可仅有自定义权限（无内置权限）也能看到并访问该集群，仅在授权资源上可操作，未授权资源 403
+- 管理员 vs 普通用户角色；管理员自动拥有所有集群的所有权限
 - JWT 中间件 + 权限检查中间件
-- 集群级别 API 端点（GetCluster / TestConnection / RefreshStatus）对非管理员进行权限校验（`checkClusterAccess`）
+- **判定矩阵**（`middleware/auth.go` `ClusterPermissionMiddleware`，admin 直通）：
+  - read 组：① 内置 read/write 放行 → ② 集群级只读端点（namespaces/nodes/events/cluster/resource-usage/gatewayapi/status）持有任意权限（内置或任一自定义）放行 → ③ 该资源类型自定义 read（自定义 write 包含 read）
+  - write 组：① 内置 write 放行 → ② 该资源类型自定义 write
+  - 服务层函数：`CheckClusterPermission`（内置）、`CheckCustomPermission`（资源级）、`HasAnyClusterPermission`（集群可见性）
+- 集群级别 API 端点（GetCluster / TestConnection / RefreshStatus / Certificates）对非管理员使用 `checkClusterAccess` → `HasAnyClusterPermission` 校验
+- **前端行为**：侧边栏菜单按权限过滤（`ClusterShell.vue` `visibleMenuGroups`，空组隐藏、集群概览常显）；22 个列表/详情页守卫统一走 `@/utils/permissions`（`checkResourcePermission` 合并内置与自定义权限）
+- 权限分配 UI（`ClusterOverview.vue`「用户权限」tab）：内置权限单选 + 自定义权限资源类型下拉；自定义权限以 chips（如 `Deployments · 读写`）展示并支持单独移除
+- 权限记录删除为**硬删除**（`Unscoped`），避免软删残留占用唯一索引；授权操作仍由审计日志追溯
 - 用户管理页面：admin (ID=1) 不可删除、不可编辑用户名/角色/状态、不可自删
 - 集群权限列表正常显示授权账号名称（`Preload("User")`）
 
@@ -190,6 +230,22 @@ k8sUiAdmin/
 - 基于 metrics-server API 获取 Pod 实际资源使用量（CPU/Memory）
 - 裸机 fallback：metrics-server 不可用时回退到 Allocatable 计算
 - 节点级别和集群级别资源使用率展示
+
+### 7. 老版本 Kubernetes 兼容
+
+- 根据集群 `version`（GitVersion 正则提取主/次版本）运行时自动选择 API 版本，新集群走原路径不受影响，版本解析失败时默认使用新版本 API
+- **CronJob：** < 1.21 回退 `batch/v1beta1`（`cronjob_compat.go`，dynamic client）；v1beta1 与 v1 结构同构，typed↔unstructured 通过 JSON 互转无损，List/Get/Create/Update/Delete/Suspend 全函数覆盖；Events 用 CoreV1 Events 查询与 API 版本无关，无需回退
+- **Ingress：** < 1.19 回退 `extensions/v1beta1`（`ingress_compat.go`），含 v1→老结构字段转换（`spec.backend {serviceName, servicePort}`、删除 pathType 等）
+- 列表页表格防溢出：Layout `.main-content` 设 `min-width: 0; overflow-x: hidden`，宽表格在容器内横向滚动，不再撑破页面产生全局横向滚动条
+
+### 8. 审计记录
+
+- **记录范围：** write/admin 路由组挂 `middleware.AuditMiddleware()`，自动记录非 GET 且响应 status<400 的变更操作；动作分类 create/update/delete（/scale 记为 update"扩缩容副本数"，/suspend 记为 update"挂起/恢复"），异步写库不影响请求延迟
+- **记录字段：** 时间、用户（Username 冗余存储防用户删除后无法追溯）、集群、资源类型、动作、资源名称、命名空间、详情
+- **查看页面：** 主侧边栏"审计记录"（`/audit`，仅管理员可见，el-icon Tickets），支持按集群/动作/资源类型/时间范围/关键字筛选 + 分页 + 空状态
+- **响应脱敏：** 列表 API Preload 的 Cluster 返回前清空 Kubeconfig/CACert，避免泄露集群凭证
+- **导出范围：** CSV 导出（UTF-8 BOM + 中文表头 + `Content-Disposition` filename），范围优先级：勾选记录（`ids` 参数，忽略其他筛选）> 当前筛选条件（含时间范围）> 全部导出（无任何筛选时前端二次确认弹窗），不分页
+- **保留周期：** `AUDIT_RETENTION_DAYS`（默认 10 天）控制审计日志保存时长；`StartAuditRetentionCleanup()` 启动时立即清理一次 + 每小时执行，`Unscoped` 硬删除过期记录（软删除不释放空间）
 
 ***
 
@@ -200,7 +256,7 @@ k8sUiAdmin/
 - `POST /api/login` - 用户登录
 - `GET /api/user` - 获取当前用户
 - `POST /api/user/change-password` - 修改密码（校验旧密码，新密码>=6位且不同于旧密码）
-- `GET /api/user/clusters/:id/permission` - 检查集群权限
+- `GET /api/user/clusters/:id/permission` - 检查集群权限，返回 `{has_read, has_write, custom_permissions:[{resource_type, permission}]}`
 - `GET /api/user/permissions` - 获取用户所有集群权限列表
 
 ### 集群（需要认证，非管理员过滤到已授权集群）
@@ -216,12 +272,14 @@ k8sUiAdmin/
 - `PUT /api/admin/clusters/:id` - 更新集群
 - `DELETE /api/admin/clusters/:id` - 删除集群
 - `GET /api/admin/clusters/:id/permissions` - 获取权限列表（含 Preload User）
-- `POST /api/admin/clusters/:id/permissions` - 添加权限
-- `DELETE /api/admin/clusters/:id/permissions/:user_id` - 移除权限
+- `POST /api/admin/clusters/:id/permissions` - 添加权限（body `{user_id, permission, resource_type?}`，缺省 `*` 为内置权限；同 user+cluster+resource_type 幂等 upsert）
+- `DELETE /api/admin/clusters/:id/permissions/:user_id?resource_type=` - 移除权限（缺省删内置权限 `*`，指定值删该资源自定义权限）
 - `GET /api/admin/users` - 列出用户（支持 ?keyword= 搜索用户名/邮箱，分页 ?page=&pageSize=）
 - `POST /api/admin/users` - 创建用户（密码独立接收，最少6位）
 - `PUT /api/admin/users/:id` - 更新用户（ID=1 admin 受保护不可编辑）
 - `DELETE /api/admin/users/:id` - 删除用户（ID=1 admin 受保护不可删除）
+- `GET /api/admin/audit-logs` - 审计日志列表（分页 ?page=&pageSize=，筛选 ?cluster_id=&action=&resource=&keyword=，Preload User/Cluster 且集群凭证脱敏）
+- `GET /api/admin/audit-logs/export` - 审计日志 CSV 导出（同筛选条件，不分页）
 
 ### Kubernetes 资源（需要集群权限）
 
@@ -240,6 +298,16 @@ k8sUiAdmin/
 - `GET /api/k8s/:cluster_id/pods/:namespace/:name/events` - Pod 事件
 - Pod 日志（支持指定容器）：`GET .../pods/:namespace/:name/logs`
 - 全局事件列表：`GET /api/k8s/:cluster_id/events`
+- Job：`/jobs`、`/jobs/:ns/:name`（GET/PUT/DELETE）、`/jobs/:ns/:name/pods`（关联 Pod）、`/jobs/:ns/:name/events`
+- CronJob：`/cronjobs`、`/cronjobs/:ns/:name`（GET/PUT/DELETE）、`POST /cronjobs/:ns/:name/suspend?suspend=true|false`（挂起/恢复）、`.../events`
+- PVC：`/persistentvolumeclaims`、`/persistentvolumeclaims/:ns/:name`（GET/PUT/DELETE）、`.../events`
+- PV（集群级，两段式路径）：`/persistentvolumes`、`/persistentvolumes/:name`（GET/PUT/DELETE）、`.../events`
+- StorageClass（集群级，两段式路径）：`/storageclasses`、`/storageclasses/:name`（GET/PUT/DELETE）、`.../events`
+- ServiceAccount：`/serviceaccounts`、`/serviceaccounts/:ns/:name`（GET/PUT/DELETE，无事件端点）
+- RBAC（rbac/v1，无事件端点）：`/roles`、`/roles/:ns/:name`；`/clusterroles`、`/clusterroles/:name`（集群级两段式）；`/rolebindings`、`/rolebindings/:ns/:name`；`/clusterrolebindings`、`/clusterrolebindings/:name`（集群级两段式），均 GET 列表/GET 单个/POST 创建/PUT 更新/DELETE
+- ResourceQuota：`/resourcequotas`、`/resourcequotas/:ns/:name`（GET/PUT/DELETE）、`.../events`
+- LimitRange：`/limitranges`、`/limitranges/:ns/:name`（GET/PUT/DELETE）、`.../events`
+- 以上资源均为 POST 创建（集群级 `POST /<资源>`；命名空间级 `POST /<资源>`，namespace 由资源 YAML/请求体指定，与现有资源一致）
 
 ***
 
@@ -282,6 +350,7 @@ k8sUiAdmin/
 | user_id | INTEGER FK | 关联用户 |
 | cluster_id | INTEGER FK | 关联集群 |
 | permission | VARCHAR(50) | read / write |
+| resource_type | VARCHAR(50) DEFAULT '*' | `*` = 内置权限（全资源生效）；具体资源类型（如 deployments）= 自定义资源级权限 |
 | created_at/updated_at/deleted_at | DATETIME | 时间戳 |
 
 ### 审计日志表 (Audit Logs)
@@ -290,12 +359,15 @@ k8sUiAdmin/
 |------|------|------|
 | id | INTEGER PK | 主键 |
 | user_id | INTEGER FK | 操作用户 |
+| username | VARCHAR(255) | 冗余存储用户名（用户被删除后审计记录仍可追溯） |
 | cluster_id | INTEGER | 关联集群 |
-| action | VARCHAR(255) | 操作类型 |
+| action | VARCHAR(255) | 操作类型（create/update/delete） |
 | resource | VARCHAR(255) | 资源类型 |
 | resource_name | VARCHAR(255) | 资源名称 |
 | namespace | VARCHAR(255) | 命名空间 |
-| details | TEXT (JSON) | 详细信息 |
+| details | TEXT (JSON) | 详细信息（含 description 描述） |
+| user | 关联对象 | 响应含 Preload User |
+| cluster | 关联对象 | 响应含 Preload Cluster（已脱敏 kubeconfig/CACert） |
 
 ### Pod Metrics 表 (Pod Metrics)
 
@@ -320,6 +392,7 @@ k8sUiAdmin/
 | `idx_cluster_permissions_user_id` | cluster_permissions | `user_id` | 按用户查权限 |
 | `idx_cluster_permissions_cluster_id` | cluster_permissions | `cluster_id` | 按集群查权限列表 |
 | `idx_cluster_permissions_user_cluster` | cluster_permissions | `(user_id, cluster_id)` | 权限检查复合查询 |
+| `idx_cluster_permissions_user_cluster_resource` | cluster_permissions | `(user_id, cluster_id, resource_type)` UNIQUE | 内置/自定义权限 upsert 与唯一约束（删除须硬删） |
 | `idx_pod_metrics_lookup` | pod_metrics | `(cluster_id, namespace, pod_name, collected_at)` | GetPodMetrics 核心查询 |
 | `idx_pod_metrics_collected_at` | pod_metrics | `collected_at` | 定期清理过期数据 |
 | `idx_clusters_status` | clusters | `status` | 采集器筛选已连接集群 |
@@ -339,6 +412,7 @@ k8sUiAdmin/
 | `JWT_EXPIRE_HOURS` | 24 | JWT 过期时长（小时） |
 | `METRICS_COLLECT_INTERVAL` | 60 | Metrics 采集间隔（秒，最小 10） |
 | `METRICS_RETENTION_MINUTES` | 10 | Metrics 数据保留时长（分钟，最小 1） |
+| `AUDIT_RETENTION_DAYS` | 10 | 审计日志保留天数（超期自动硬删除，最小 1） |
 
 ***
 
@@ -446,13 +520,15 @@ docker run -d -p 8080:8080 -v k8s-data:/app/data k8s-ui-admin
 - 使用 `ref` 和 `reactive` 进行组件状态管理
 - 使用 `computed` 进行派生状态管理
 - 权限 UI：管理员可见管理功能按钮，普通用户隐藏
+- 删除确认统一使用 `@/utils/confirmDelete`：`confirmDeleteByName(name, label)` 用于 Deployment/StatefulSet/DaemonSet/ClusterRole/ClusterRoleBinding/StorageClass/集群（需输入名称完全一致）；`confirmDelete(name, label)` 用于其余资源的普通确认
 
 ### 权限设计
 
 - 后端 `cluster_api.go` 统一使用 `checkClusterAccess` 方法验证集群访问权限
-- 管理员自动通过，普通用户查询 `cluster_permissions` 表验证 read 权限
+- 管理员自动通过；非管理员持有任意权限记录（内置或自定义）即可访问集群
 - `ListClusters` 对普通用户进行 INNER JOIN 过滤
 - 前端 Dashboard 对非管理员隐藏"添加集群"按钮，空状态提示"联系管理员"
+- 页面级权限守卫统一使用 `@/utils/permissions`：`checkResourcePermission(clusterId, resourceType)`（合并内置与自定义权限，自定义 write 包含 read）、`resourceTypeFromRoute(route.path)`（从路由提取资源类型）；新增资源列表/详情页必须复用，勿直接读 `has_read/has_write`
 
 ### Git 约定
 
@@ -513,6 +589,12 @@ docker run -d -p 8080:8080 -v k8s-data:/app/data k8s-ui-admin
 - 确认后端 `CreateUser` 使用独立请求结构体（非 `model.User`）正确接收密码
 - `model.User.Password` 标记 `json:"-"`，创建时需单独处理
 
+### 自定义权限用户仍提示无权限
+
+- 页面级守卫必须走 `@/utils/permissions` 的 `checkResourcePermission`（合并 `custom_permissions`），直接读 `has_read/has_write` 会只认内置权限
+- 通用路由（`resources/:type/...`）与命名路由（如 `deployments/:namespace/:name`）均用 `resourceTypeFromRoute(route.path)` 提取资源类型
+- 后端 403 文案：「无权限访问该集群」（集群级）/「无权限访问该资源」（资源级）
+
 ### 数据库问题
 
 - 删除 `k8s_ui_admin.db` 及 WAL 文件（`.db-shm`、`.db-wal`）重置数据库
@@ -528,4 +610,4 @@ docker run -d -p 8080:8080 -v k8s-data:/app/data k8s-ui-admin
 
 ***
 
-*最后更新：2026-05-31*
+*最后更新：2026-12-01*

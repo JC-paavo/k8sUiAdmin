@@ -64,6 +64,8 @@ func (s *ClusterService) UpdateCluster(cluster *model.Cluster) error {
 	}
 
 	k8s.RemoveClient(cluster.ID)
+	k8s.RemoveDynamicClient(cluster.ID)
+	k8s.RemoveDiscoveryClient(cluster.ID)
 
 	err = repository.DB.Save(cluster).Error
 	if err != nil {
@@ -84,6 +86,8 @@ func (s *ClusterService) UpdateCluster(cluster *model.Cluster) error {
 
 func (s *ClusterService) DeleteCluster(id uint) error {
 	k8s.RemoveClient(id)
+	k8s.RemoveDynamicClient(id)
+	k8s.RemoveDiscoveryClient(id)
 	return repository.DB.Delete(&model.Cluster{}, id).Error
 }
 
@@ -95,7 +99,10 @@ func (s *ClusterService) ListClusters() ([]model.Cluster, error) {
 
 func (s *ClusterService) ListClustersByUser(userID uint) ([]model.Cluster, error) {
 	var clusters []model.Cluster
-	err := repository.DB.Joins("JOIN cluster_permissions ON clusters.id = cluster_permissions.cluster_id").
+	// 一个用户在同一集群可能有多条权限记录（内置权限 + 自定义资源级权限），JOIN 后需去重，避免集群列表重复展示
+	err := repository.DB.Model(&model.Cluster{}).
+		Distinct("clusters.*").
+		Joins("JOIN cluster_permissions ON clusters.id = cluster_permissions.cluster_id").
 		Where("cluster_permissions.user_id = ?", userID).
 		Find(&clusters).Error
 	return clusters, err
@@ -117,6 +124,8 @@ func (s *ClusterService) RefreshClusterStatus(id uint) error {
 	}
 
 	k8s.RemoveClient(id)
+	k8s.RemoveDynamicClient(id)
+	k8s.RemoveDiscoveryClient(id)
 
 	err = k8s.TestConnection(cluster)
 	if err != nil {
@@ -154,25 +163,39 @@ func (s *ClusterService) RefreshAllClustersStatus() {
 	log.Printf("刷新集群状态: 完成")
 }
 
-func (s *ClusterService) AddUserPermission(userID, clusterID uint, permission string) error {
+// AddUserPermission 为用户添加/更新集群权限（内置权限 resourceType 传 "*"，自定义权限传具体资源类型）
+// 同一 user+cluster+resource_type 已存在则更新权限级别（幂等）
+func (s *ClusterService) AddUserPermission(userID, clusterID uint, permission, resourceType string) error {
+	if resourceType == "" {
+		resourceType = "*" // 缺省为内置全资源权限，向后兼容老调用
+	}
 	var existing model.ClusterPermission
-	err := repository.DB.Where("user_id = ? AND cluster_id = ?", userID, clusterID).First(&existing).Error
+	err := repository.DB.Unscoped().Where("user_id = ? AND cluster_id = ? AND resource_type = ?", userID, clusterID, resourceType).First(&existing).Error
 	if err == nil {
-		existing.Permission = permission
-		return repository.DB.Save(&existing).Error
+		// 恢复软删除残留行（deleted_at 置空）并更新权限，避免唯一索引冲突
+		return repository.DB.Unscoped().Model(&existing).Updates(map[string]interface{}{
+			"permission": permission,
+			"deleted_at": nil,
+		}).Error
 	}
 
 	perm := &model.ClusterPermission{
-		UserID:     userID,
-		ClusterID:  clusterID,
-		Permission: permission,
+		UserID:       userID,
+		ClusterID:    clusterID,
+		Permission:   permission,
+		ResourceType: resourceType,
 	}
 
 	return repository.DB.Create(perm).Error
 }
 
-func (s *ClusterService) RemoveUserPermission(userID, clusterID uint) error {
-	return repository.DB.Where("user_id = ? AND cluster_id = ?", userID, clusterID).Delete(&model.ClusterPermission{}).Error
+// RemoveUserPermission 移除用户在集群上的权限（resourceType 为空时删除内置权限，向后兼容老调用）
+// 硬删除：避免软删除残留行占用 (user_id, cluster_id, resource_type) 唯一索引
+func (s *ClusterService) RemoveUserPermission(userID, clusterID uint, resourceType string) error {
+	if resourceType == "" {
+		resourceType = "*"
+	}
+	return repository.DB.Unscoped().Where("user_id = ? AND cluster_id = ? AND resource_type = ?", userID, clusterID, resourceType).Delete(&model.ClusterPermission{}).Error
 }
 
 func (s *ClusterService) GetClusterPermissions(clusterID uint) ([]model.ClusterPermission, error) {

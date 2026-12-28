@@ -55,11 +55,14 @@ export const clusterAPI = {
   delete: (id) => api.delete(`/admin/clusters/${id}`),
   testConnection: (id) => api.post(`/clusters/test/${id}`),
   refreshStatus: (id) => api.post(`/clusters/refresh/${id}`),
+  getCertificates: (id) => api.get(`/clusters/${id}/certificates`),
   getPermissions: (id) => api.get(`/admin/clusters/${id}/permissions`),
-  addPermission: (id, userId, permission) => 
-    api.post(`/admin/clusters/${id}/permissions`, { user_id: userId, permission }),
-  removePermission: (id, userId) => 
-    api.delete(`/admin/clusters/${id}/permissions/${userId}`)
+  // resourceType 缺省为内置权限（*）；传具体资源类型为自定义资源级权限
+  addPermission: (id, userId, permission, resourceType) => 
+    api.post(`/admin/clusters/${id}/permissions`, { user_id: userId, permission, resource_type: resourceType }),
+  // resourceType 缺省删除内置权限；传具体资源类型删除对应自定义权限
+  removePermission: (id, userId, resourceType) => 
+    api.delete(`/admin/clusters/${id}/permissions/${userId}`, { params: { resource_type: resourceType } })
 }
 
 export const k8sAPI = {
@@ -120,6 +123,136 @@ export const k8sAPI = {
     api.put(`/k8s/${clusterId}/ingresses/${namespace}/${name}`, data),
   deleteIngress: (clusterId, namespace, name) => 
     api.delete(`/k8s/${clusterId}/ingresses/${namespace}/${name}`),
+
+  // Gateway API 管理（resource ∈ gateways/httproutes/referencegrants）
+  getGatewayStatus: (clusterId) => 
+    api.get(`/k8s/${clusterId}/gatewayapi/status`),
+  listGatewayResources: (clusterId, resource, namespace) => 
+    api.get(`/k8s/${clusterId}/gatewayapi/${resource}`, { params: { namespace } }),
+  getGatewayResource: (clusterId, resource, namespace, name) => 
+    api.get(`/k8s/${clusterId}/gatewayapi/${resource}/${namespace}/${name}`),
+  createGatewayResource: (clusterId, resource, data) => 
+    api.post(`/k8s/${clusterId}/gatewayapi/${resource}`, data),
+  updateGatewayResource: (clusterId, resource, namespace, name, data) => 
+    api.put(`/k8s/${clusterId}/gatewayapi/${resource}/${namespace}/${name}`, data),
+  deleteGatewayResource: (clusterId, resource, namespace, name) => 
+    api.delete(`/k8s/${clusterId}/gatewayapi/${resource}/${namespace}/${name}`),
+  getGatewayResourceEvents: (clusterId, resource, namespace, name) => 
+    api.get(`/k8s/${clusterId}/gatewayapi/${resource}/${namespace}/${name}/events`),
+
+  // Job 管理
+  listJobs: (clusterId, namespace) => 
+    api.get(`/k8s/${clusterId}/jobs`, { params: { namespace } }),
+  getJob: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/jobs/${namespace}/${name}`),
+  createJob: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/jobs`, data),
+  updateJob: (clusterId, namespace, name, data) => 
+    api.put(`/k8s/${clusterId}/jobs/${namespace}/${name}`, data),
+  deleteJob: (clusterId, namespace, name) => 
+    api.delete(`/k8s/${clusterId}/jobs/${namespace}/${name}`),
+  getJobPods: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/jobs/${namespace}/${name}/pods`),
+  getJobEvents: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/jobs/${namespace}/${name}/events`),
+
+  // CronJob 管理
+  listCronJobs: (clusterId, namespace) => 
+    api.get(`/k8s/${clusterId}/cronjobs`, { params: { namespace } }),
+  getCronJob: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/cronjobs/${namespace}/${name}`),
+  createCronJob: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/cronjobs`, data),
+  updateCronJob: (clusterId, namespace, name, data) => 
+    api.put(`/k8s/${clusterId}/cronjobs/${namespace}/${name}`, data),
+  deleteCronJob: (clusterId, namespace, name) => 
+    api.delete(`/k8s/${clusterId}/cronjobs/${namespace}/${name}`),
+  suspendCronJob: (clusterId, namespace, name, suspend) => 
+    api.post(`/k8s/${clusterId}/cronjobs/${namespace}/${name}/suspend`, {}, { params: { suspend } }),
+  getCronJobEvents: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/cronjobs/${namespace}/${name}/events`),
+
+  // PVC 管理
+  listPVCs: (clusterId, namespace) => 
+    api.get(`/k8s/${clusterId}/persistentvolumeclaims`, { params: { namespace } }),
+  getPVC: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/persistentvolumeclaims/${namespace}/${name}`),
+  createPVC: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/persistentvolumeclaims`, data),
+  updatePVC: (clusterId, namespace, name, data) => 
+    api.put(`/k8s/${clusterId}/persistentvolumeclaims/${namespace}/${name}`, data),
+  deletePVC: (clusterId, namespace, name) => 
+    api.delete(`/k8s/${clusterId}/persistentvolumeclaims/${namespace}/${name}`),
+  getPVCEvents: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/persistentvolumeclaims/${namespace}/${name}/events`),
+
+  // PV 管理（集群级资源）
+  listPVs: (clusterId) => 
+    api.get(`/k8s/${clusterId}/persistentvolumes`),
+  getPV: (clusterId, name) => 
+    api.get(`/k8s/${clusterId}/persistentvolumes/${name}`),
+  createPV: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/persistentvolumes`, data),
+  updatePV: (clusterId, name, data) => 
+    api.put(`/k8s/${clusterId}/persistentvolumes/${name}`, data),
+  deletePV: (clusterId, name) => 
+    api.delete(`/k8s/${clusterId}/persistentvolumes/${name}`),
+  getPVEvents: (clusterId, name) => 
+    api.get(`/k8s/${clusterId}/persistentvolumes/${name}/events`),
+
+  // StorageClass 管理（集群级资源）
+  listStorageClasses: (clusterId) => 
+    api.get(`/k8s/${clusterId}/storageclasses`),
+  getStorageClass: (clusterId, name) => 
+    api.get(`/k8s/${clusterId}/storageclasses/${name}`),
+  createStorageClass: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/storageclasses`, data),
+  updateStorageClass: (clusterId, name, data) => 
+    api.put(`/k8s/${clusterId}/storageclasses/${name}`, data),
+  deleteStorageClass: (clusterId, name) => 
+    api.delete(`/k8s/${clusterId}/storageclasses/${name}`),
+  getStorageClassEvents: (clusterId, name) => 
+    api.get(`/k8s/${clusterId}/storageclasses/${name}/events`),
+
+  // ServiceAccount 管理
+  listServiceAccounts: (clusterId, namespace) => 
+    api.get(`/k8s/${clusterId}/serviceaccounts`, { params: { namespace } }),
+  getServiceAccount: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/serviceaccounts/${namespace}/${name}`),
+  createServiceAccount: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/serviceaccounts`, data),
+  updateServiceAccount: (clusterId, namespace, name, data) => 
+    api.put(`/k8s/${clusterId}/serviceaccounts/${namespace}/${name}`, data),
+  deleteServiceAccount: (clusterId, namespace, name) => 
+    api.delete(`/k8s/${clusterId}/serviceaccounts/${namespace}/${name}`),
+
+  // ResourceQuota 管理
+  listResourceQuotas: (clusterId, namespace) => 
+    api.get(`/k8s/${clusterId}/resourcequotas`, { params: { namespace } }),
+  getResourceQuota: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/resourcequotas/${namespace}/${name}`),
+  createResourceQuota: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/resourcequotas`, data),
+  updateResourceQuota: (clusterId, namespace, name, data) => 
+    api.put(`/k8s/${clusterId}/resourcequotas/${namespace}/${name}`, data),
+  deleteResourceQuota: (clusterId, namespace, name) => 
+    api.delete(`/k8s/${clusterId}/resourcequotas/${namespace}/${name}`),
+  getResourceQuotaEvents: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/resourcequotas/${namespace}/${name}/events`),
+
+  // LimitRange 管理
+  listLimitRanges: (clusterId, namespace) => 
+    api.get(`/k8s/${clusterId}/limitranges`, { params: { namespace } }),
+  getLimitRange: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/limitranges/${namespace}/${name}`),
+  createLimitRange: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/limitranges`, data),
+  updateLimitRange: (clusterId, namespace, name, data) => 
+    api.put(`/k8s/${clusterId}/limitranges/${namespace}/${name}`, data),
+  deleteLimitRange: (clusterId, namespace, name) => 
+    api.delete(`/k8s/${clusterId}/limitranges/${namespace}/${name}`),
+  getLimitRangeEvents: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/limitranges/${namespace}/${name}/events`),
   
   listConfigMaps: (clusterId, namespace) => 
     api.get(`/k8s/${clusterId}/configmaps`, { params: { namespace } }),
@@ -184,7 +317,62 @@ export const k8sAPI = {
     api.get(`/k8s/${clusterId}/daemonsets/${namespace}/${name}/events`),
   
   listEvents: (clusterId, namespace) => 
-    api.get(`/k8s/${clusterId}/events`, { params: { namespace } })
+    api.get(`/k8s/${clusterId}/events`, { params: { namespace } }),
+
+  // ---------------- RBAC 管理：Role（命名空间级角色） ----------------
+  listRoles: (clusterId, namespace) => 
+    api.get(`/k8s/${clusterId}/roles`, { params: { namespace } }),
+  getRole: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/roles/${namespace}/${name}`),
+  createRole: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/roles`, data),
+  updateRole: (clusterId, namespace, name, data) => 
+    api.put(`/k8s/${clusterId}/roles/${namespace}/${name}`, data),
+  deleteRole: (clusterId, namespace, name) => 
+    api.delete(`/k8s/${clusterId}/roles/${namespace}/${name}`),
+
+  // ---------------- RBAC 管理：ClusterRole（集群级角色） ----------------
+  listClusterRoles: (clusterId) => 
+    api.get(`/k8s/${clusterId}/clusterroles`),
+  getClusterRole: (clusterId, name) => 
+    api.get(`/k8s/${clusterId}/clusterroles/${name}`),
+  createClusterRole: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/clusterroles`, data),
+  updateClusterRole: (clusterId, name, data) => 
+    api.put(`/k8s/${clusterId}/clusterroles/${name}`, data),
+  deleteClusterRole: (clusterId, name) => 
+    api.delete(`/k8s/${clusterId}/clusterroles/${name}`),
+
+  // ---------------- RBAC 管理：RoleBinding（命名空间级角色绑定） ----------------
+  listRoleBindings: (clusterId, namespace) => 
+    api.get(`/k8s/${clusterId}/rolebindings`, { params: { namespace } }),
+  getRoleBinding: (clusterId, namespace, name) => 
+    api.get(`/k8s/${clusterId}/rolebindings/${namespace}/${name}`),
+  createRoleBinding: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/rolebindings`, data),
+  updateRoleBinding: (clusterId, namespace, name, data) => 
+    api.put(`/k8s/${clusterId}/rolebindings/${namespace}/${name}`, data),
+  deleteRoleBinding: (clusterId, namespace, name) => 
+    api.delete(`/k8s/${clusterId}/rolebindings/${namespace}/${name}`),
+
+  // ---------------- RBAC 管理：ClusterRoleBinding（集群级角色绑定） ----------------
+  listClusterRoleBindings: (clusterId) => 
+    api.get(`/k8s/${clusterId}/clusterrolebindings`),
+  getClusterRoleBinding: (clusterId, name) => 
+    api.get(`/k8s/${clusterId}/clusterrolebindings/${name}`),
+  createClusterRoleBinding: (clusterId, data) => 
+    api.post(`/k8s/${clusterId}/clusterrolebindings`, data),
+  updateClusterRoleBinding: (clusterId, name, data) => 
+    api.put(`/k8s/${clusterId}/clusterrolebindings/${name}`, data),
+  deleteClusterRoleBinding: (clusterId, name) => 
+    api.delete(`/k8s/${clusterId}/clusterrolebindings/${name}`)
+}
+
+// 审计记录 API（管理员）
+export const auditAPI = {
+  list: (params) => api.get('/admin/audit-logs', { params }),
+  // 导出 CSV（blob 下载）
+  export: (params) => api.get('/admin/audit-logs/export', { params, responseType: 'blob' })
 }
 
 export default api

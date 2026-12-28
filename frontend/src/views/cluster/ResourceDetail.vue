@@ -48,7 +48,8 @@
         <div class="header-meta">
           <div class="meta-item">
             <span class="meta-label">命名空间</span>
-            <el-tag size="small">{{ resourceNamespace }}</el-tag>
+            <el-tag v-if="isClusterScoped" size="small" type="warning">集群级</el-tag>
+            <el-tag v-else size="small">{{ resourceNamespace }}</el-tag>
           </div>
           <div class="meta-item">
             <span class="meta-label">状态</span>
@@ -76,7 +77,7 @@
           </template>
           <el-descriptions :column="2" border>
             <el-descriptions-item label="名称">{{ resource?.metadata?.name }}</el-descriptions-item>
-            <el-descriptions-item label="命名空间">{{ resource?.metadata?.namespace }}</el-descriptions-item>
+            <el-descriptions-item label="命名空间">{{ resource?.metadata?.namespace || (isClusterScoped ? '集群级' : '-') }}</el-descriptions-item>
             <el-descriptions-item label="创建时间">{{ formatTime(resource?.metadata?.creationTimestamp) }}</el-descriptions-item>
             <el-descriptions-item label="UID">{{ resource?.metadata?.uid }}</el-descriptions-item>
             
@@ -157,18 +158,20 @@
           </template>
           <div class="labels-section">
             <h4>标签</h4>
-            <div class="label-list" v-if="Object.keys(resource?.metadata?.labels || {}).length > 0">
-              <el-tag v-for="(value, key) in resource?.metadata?.labels" :key="key" class="label-tag">
-                {{ key }}: {{ value }}
-              </el-tag>
+            <div class="label-rows" v-if="Object.keys(resource?.metadata?.labels || {}).length > 0">
+              <div v-for="(value, key) in resource?.metadata?.labels" :key="key" class="label-row">
+                <span class="label-key">{{ key }}</span>
+                <span class="label-value">{{ value }}</span>
+              </div>
             </div>
             <p v-else class="empty-text">无标签</p>
-            
+
             <h4>注解</h4>
-            <div class="label-list" v-if="Object.keys(resource?.metadata?.annotations || {}).length > 0">
-              <el-tag v-for="(value, key) in resource?.metadata?.annotations" :key="key" type="info" class="label-tag annotation">
-                {{ key }}: {{ value }}
-              </el-tag>
+            <div class="label-rows" v-if="Object.keys(resource?.metadata?.annotations || {}).length > 0">
+              <div v-for="(value, key) in resource?.metadata?.annotations" :key="key" class="label-row annotation">
+                <span class="label-key">{{ key }}</span>
+                <span class="label-value">{{ value }}</span>
+              </div>
             </div>
             <p v-else class="empty-text">无注解</p>
           </div>
@@ -305,13 +308,13 @@
                   </el-table-column>
                   <el-table-column label="服务名称" min-width="180">
                     <template #default="scope">
-                      <span>{{ scope.row.backend?.service?.name || '-' }}</span>
+                      <span>{{ scope.row.backend?.service?.name || scope.row.backend?.serviceName || '-' }}</span>
                     </template>
                   </el-table-column>
                   <el-table-column label="服务端口" width="120">
                     <template #default="scope">
                       <el-tag size="small" type="warning">
-                        {{ scope.row.backend?.service?.port?.number || scope.row.backend?.service?.port?.name || '-' }}
+                        {{ scope.row.backend?.service?.port?.number || scope.row.backend?.service?.port?.name || scope.row.backend?.servicePort || '-' }}
                       </el-tag>
                     </template>
                   </el-table-column>
@@ -402,6 +405,86 @@
               </el-table-column>
             </el-table>
           </div>
+        </el-card>
+
+        <!-- Gateway API 资源概览（三类共用，详细配置通过编辑 YAML 查看） -->
+        <el-card class="detail-card" v-if="isGatewayType">
+          <template #header>
+            <div class="card-header">
+              <span>{{ resourceTypeLabel }} 概览</span>
+              <el-tag size="small" type="success">{{ resource?.apiVersion || '' }}</el-tag>
+            </div>
+          </template>
+          <el-descriptions :column="1" border size="small">
+            <el-descriptions-item v-for="item in gatewaySummary" :key="item.label" :label="item.label">
+              {{ item.value }}
+            </el-descriptions-item>
+          </el-descriptions>
+        </el-card>
+
+        <!-- 新增资源通用概览（Job/CronJob/存储/配额/账号，关键 spec/status 字段） -->
+        <el-card class="detail-card" v-if="resourceSummary.length > 0">
+          <template #header>
+            <div class="card-header">
+              <span>{{ resourceTypeLabel }} 概览</span>
+              <el-tag v-if="isClusterScoped" size="small" type="warning">集群级资源</el-tag>
+            </div>
+          </template>
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item v-for="item in resourceSummary" :key="item.label" :label="item.label">
+              {{ item.value }}
+            </el-descriptions-item>
+          </el-descriptions>
+        </el-card>
+
+        <!-- Job 关联 Pod（后端通过 job-name 标签查询） -->
+        <el-card class="detail-card" v-if="resourceType === 'jobs'">
+          <template #header>
+            <div class="card-header">
+              <IconPod :size="18" />
+              <span>关联 Pod</span>
+            </div>
+          </template>
+          <div v-if="loadingJobPods" class="loading-text">
+            <el-icon class="is-loading"><Loading /></el-icon> 加载中...
+          </div>
+          <div v-else-if="jobPods.length === 0" class="empty-text">暂无关联 Pod</div>
+          <el-table v-else :data="jobPods" border stripe size="small">
+            <el-table-column prop="metadata.name" label="名称" min-width="220">
+              <template #default="scope">
+                <span class="clickable-name" @click="goToPodDetail(scope.row)">
+                  {{ scope.row.metadata.name }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="状态" width="110">
+              <template #default="scope">
+                <el-tag size="small" :type="getPodStatusType(scope.row)">
+                  {{ scope.row.status?.phase || 'Unknown' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="重启" width="90">
+              <template #default="scope">
+                {{ (scope.row.status?.containerStatuses || []).reduce((n, c) => n + (c.restartCount || 0), 0) }}
+              </template>
+            </el-table-column>
+            <el-table-column label="节点" min-width="150">
+              <template #default="scope">
+                {{ scope.row.spec?.nodeName || '-' }}
+              </template>
+            </el-table-column>
+            <el-table-column label="IP" width="140">
+              <template #default="scope">
+                <code class="pod-ip">{{ scope.row.status?.podIP || '-' }}</code>
+              </template>
+            </el-table-column>
+            <el-table-column label="Age" width="110">
+              <template #default="scope">
+                {{ formatAge(scope.row.metadata?.creationTimestamp) }}
+              </template>
+            </el-table-column>
+          </el-table>
         </el-card>
 
         <!-- Deployment/StatefulSet/DaemonSet关联资源 -->
@@ -665,7 +748,9 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { confirmDelete, confirmDeleteByName } from '@/utils/confirmDelete'
 import { k8sAPI, clusterAPI, authAPI } from '@/utils/api'
+import { checkResourcePermission, resourceTypeFromRoute } from '@/utils/permissions'
 import { getK8sIcon } from '@/assets/icons/index.js'
 import IconService from '@/assets/icons/IconService.vue'
 import IconPod from '@/assets/icons/IconPod.vue'
@@ -742,9 +827,161 @@ const resourceTypeLabel = computed(() => {
     'configmaps': 'ConfigMap',
     'secrets': 'Secret',
     'statefulsets': 'StatefulSet',
-    'daemonsets': 'DaemonSet'
+    'daemonsets': 'DaemonSet',
+    'gateways': 'Gateway',
+    'httproutes': 'HTTPRoute',
+    'referencegrants': 'ReferenceGrant',
+    'jobs': 'Job',
+    'cronjobs': 'CronJob',
+    'persistentvolumeclaims': 'PVC',
+    'persistentvolumes': 'PV',
+    'storageclasses': 'StorageClass',
+    'serviceaccounts': 'ServiceAccount',
+    'resourcequotas': 'ResourceQuota',
+    'limitranges': 'LimitRange',
+    'roles': 'Role',
+    'clusterroles': 'ClusterRole',
+    'rolebindings': 'RoleBinding',
+    'clusterrolebindings': 'ClusterRoleBinding'
   }
   return labels[resourceType.value] || '资源'
+})
+
+// 集群级资源（PV、StorageClass、ClusterRole、ClusterRoleBinding），路由 namespace 参数为 '-'
+const isClusterScoped = computed(() =>
+  ['persistentvolumes', 'storageclasses', 'clusterroles', 'clusterrolebindings'].includes(resourceType.value)
+)
+
+// Gateway API 三类资源（详情页共用 YAML 查看分支）
+const isGatewayType = computed(() =>
+  ['gateways', 'httproutes', 'referencegrants'].includes(resourceType.value)
+)
+
+// Gateway API 资源概览摘要（按类型展示关键 spec/status 字段）
+const gatewaySummary = computed(() => {
+  const spec = resource.value?.spec || {}
+  const status = resource.value?.status || {}
+  if (resourceType.value === 'gateways') {
+    return [
+      { label: 'GatewayClass', value: spec.gatewayClassName || '-' },
+      { label: '监听端口/协议', value: (spec.listeners || []).map(l => `${l.port}/${l.protocol || 'TCP'}`).join(', ') || '-' },
+      { label: '地址', value: (status.addresses || []).map(a => a.value).join(', ') || '-' }
+    ]
+  }
+  if (resourceType.value === 'httproutes') {
+    return [
+      { label: '挂载 Gateway', value: (spec.parentRefs || []).map(p => p.name + (p.namespace ? `(${p.namespace})` : '')).join(', ') || '-' },
+      { label: '主机名', value: (spec.hostnames || []).join(', ') || '-' },
+      { label: '规则数', value: String((spec.rules || []).length) }
+    ]
+  }
+  return [
+    { label: '来源 (from)', value: (spec.from || []).map(f => `${f.namespace || '*'}:${f.kind}`).join(', ') || '-' },
+    { label: '目标 (to)', value: (spec.to || []).map(t => `${t.group || 'core'}:${t.kind}${t.name ? '/' + t.name : '/*'}`).join(', ') || '-' }
+  ]
+})
+
+// 访问模式缩写
+const formatAccessModesShort = (modes) =>
+  (modes || []).map(m => ({ ReadWriteOnce: 'RWO', ReadOnlyMany: 'ROX', ReadWriteMany: 'RWX', ReadWriteOncePod: 'RWOP' }[m] || m)).join(', ') || '-'
+
+// 新增 8 类资源通用摘要（Job/CronJob/存储/配额/账号，按类型展示关键 spec/status 字段）
+const resourceSummary = computed(() => {
+  const spec = resource.value?.spec || {}
+  const status = resource.value?.status || {}
+  switch (resourceType.value) {
+    case 'jobs':
+      return [
+        { label: '完成 Pod', value: String(status.succeeded || 0) },
+        { label: '失败 Pod', value: String(status.failed || 0) },
+        { label: '活跃 Pod', value: String(status.active || 0) },
+        { label: '并行度', value: String(spec.parallelism ?? '-') },
+        { label: '开始时间', value: status.startTime ? formatTime(status.startTime) : '-' },
+        { label: '完成时间', value: status.completionTime ? formatTime(status.completionTime) : '-' }
+      ]
+    case 'cronjobs':
+      return [
+        { label: '调度计划', value: spec.schedule || '-' },
+        { label: '挂起状态', value: spec.suspend ? '已挂起' : '启用中' },
+        { label: '并发策略', value: spec.concurrencyPolicy || 'Allow' },
+        { label: '最近调度', value: status.lastScheduleTime ? formatTime(status.lastScheduleTime) : '-' },
+        { label: '活跃任务', value: String((status.active || []).length) }
+      ]
+    case 'persistentvolumeclaims':
+      return [
+        { label: '状态', value: status.phase || '-' },
+        { label: '容量', value: spec.resources?.requests?.storage || '-' },
+        { label: 'StorageClass', value: spec.storageClassName || '-' },
+        { label: '绑定 PV', value: spec.volumeName || '-' },
+        { label: '访问模式', value: formatAccessModesShort(spec.accessModes) }
+      ]
+    case 'persistentvolumes':
+      return [
+        { label: '状态', value: status.phase || '-' },
+        { label: '容量', value: spec.capacity?.storage || '-' },
+        { label: 'StorageClass', value: spec.storageClassName || '-' },
+        { label: '回收策略', value: spec.persistentVolumeReclaimPolicy || '-' },
+        { label: '绑定 Claim', value: spec.claimRef ? `${spec.claimRef.namespace || ''}/${spec.claimRef.name || ''}` : '-' }
+      ]
+    case 'storageclasses':
+      return [
+        { label: 'Provisioner', value: spec.provisioner || '-' },
+        { label: '回收策略', value: spec.reclaimPolicy || 'Delete' },
+        { label: '绑定模式', value: spec.volumeBindingMode || '-' },
+        { label: '默认 StorageClass', value: (resource.value?.metadata?.annotations || {})['storageclass.kubernetes.io/is-default-class'] === 'true' ? '是' : '否' }
+      ]
+    case 'serviceaccounts':
+      return [
+        { label: '关联 Secrets', value: String((resource.value?.secrets || []).length) },
+        { label: 'ImagePullSecrets', value: (resource.value?.imagePullSecrets || []).map(s => s.name).join(', ') || '-' }
+      ]
+    case 'resourcequotas': {
+      const hard = spec.hard || {}
+      const used = status.used || {}
+      const items = Object.keys(hard).map(key => ({ label: key, value: `${used[key] ?? '-'} / ${hard[key]}` }))
+      return items.length > 0 ? items : [{ label: '配额', value: '-' }]
+    }
+    case 'limitranges': {
+      const limits = spec.limits || []
+      if (limits.length === 0) return [{ label: '限制项', value: '-' }]
+      return limits.map((l, idx) => {
+        const count = ['max', 'min', 'default', 'defaultRequest', 'maxLimitRequestRatio']
+          .reduce((n, k) => n + Object.keys(l[k] || {}).length, 0)
+        return { label: l.type || `限制项 ${idx + 1}`, value: `${count} 项限制` }
+      })
+    }
+    case 'roles':
+    case 'clusterroles': {
+      // RBAC 规则与聚合配置位于对象顶层（不在 spec 下）
+      const rules = resource.value?.rules || spec.rules || []
+      const selectors = resource.value?.aggregationRule?.clusterRoleSelectors
+        || spec.aggregationRule?.clusterRoleSelectors
+        || []
+      // 聚合标签：拼接 clusterRoleSelectors 的 matchLabels
+      const selectorText = selectors
+        .map(sel => Object.entries(sel.matchLabels || {}).map(([k, v]) => `${k}=${v}`).join(','))
+        .filter(Boolean)
+        .join('; ')
+      return [
+        { label: '规则数', value: String(rules.length) },
+        { label: '权限范围', value: rules.length === 0 ? '-' : rules.some(r => (r.verbs || []).includes('*')) ? '完全权限' : '受限权限' },
+        { label: '聚合标签', value: selectorText || '-' }
+      ]
+    }
+    case 'rolebindings':
+    case 'clusterrolebindings': {
+      // 角色引用与绑定主体位于对象顶层（不在 spec 下）
+      const roleRef = resource.value?.roleRef || spec.roleRef
+      const subjects = resource.value?.subjects || spec.subjects || []
+      return [
+        { label: '角色引用', value: roleRef ? `${roleRef.kind}/${roleRef.name}` : '-' },
+        { label: '主体数', value: String(subjects.length) },
+        { label: '绑定主体', value: subjects.map(s => `${s.kind}/${s.name}`).join(', ') || '-' }
+      ]
+    }
+    default:
+      return []
+  }
 })
 
 const statusType = computed(() => {
@@ -962,6 +1199,52 @@ const fetchData = async () => {
       case 'daemonsets':
         response = await k8sAPI.getDaemonSet(id, ns, name)
         break
+      case 'gateways':
+      case 'httproutes':
+      case 'referencegrants':
+        // Gateway API 资源，通用 :resource 端点
+        response = await k8sAPI.getGatewayResource(id, type, ns, name)
+        break
+      case 'jobs':
+        response = await k8sAPI.getJob(id, ns, name)
+        break
+      case 'cronjobs':
+        response = await k8sAPI.getCronJob(id, ns, name)
+        break
+      case 'persistentvolumeclaims':
+        response = await k8sAPI.getPVC(id, ns, name)
+        break
+      case 'persistentvolumes':
+        // 集群级资源，无命名空间参数
+        response = await k8sAPI.getPV(id, name)
+        break
+      case 'storageclasses':
+        // 集群级资源，无命名空间参数
+        response = await k8sAPI.getStorageClass(id, name)
+        break
+      case 'serviceaccounts':
+        response = await k8sAPI.getServiceAccount(id, ns, name)
+        break
+      case 'resourcequotas':
+        response = await k8sAPI.getResourceQuota(id, ns, name)
+        break
+      case 'limitranges':
+        response = await k8sAPI.getLimitRange(id, ns, name)
+        break
+      case 'roles':
+        response = await k8sAPI.getRole(id, ns, name)
+        break
+      case 'clusterroles':
+        // 集群级资源，无命名空间参数
+        response = await k8sAPI.getClusterRole(id, name)
+        break
+      case 'rolebindings':
+        response = await k8sAPI.getRoleBinding(id, ns, name)
+        break
+      case 'clusterrolebindings':
+        // 集群级资源，无命名空间参数
+        response = await k8sAPI.getClusterRoleBinding(id, name)
+        break
       default:
         throw new Error(`未知的资源类型: ${type}`)
     }
@@ -972,6 +1255,10 @@ const fetchData = async () => {
     // 如果是Deployment，加载关联资源
     if (type === 'deployments' || type === 'statefulsets' || type === 'daemonsets' || type === 'services') {
       fetchRelatedResources()
+    }
+    // Job 详情加载关联 Pod（通过 job-name 标签查询）
+    if (type === 'jobs') {
+      fetchJobPods()
     }
   } catch (err) {
     error.value = err.response?.data?.error || err.message || '加载失败'
@@ -984,13 +1271,9 @@ const checkPermissions = async () => {
   const id = clusterId.value
   if (!id) return
   
-  try {
-    const response = await authAPI.checkClusterPermission(id)
-    hasWritePermission.value = response.data.has_write
-  } catch (error) {
-    console.error('检查权限失败:', error)
-    hasWritePermission.value = false
-  }
+  // 合并内置权限与自定义资源级权限（自定义 write 包含 read，详情页仅控制写操作按钮）
+  const { hasWrite } = await checkResourcePermission(id, resourceTypeFromRoute(route.path))
+  hasWritePermission.value = hasWrite
 }
 
 // 获取Deployment关联的资源
@@ -1060,6 +1343,34 @@ const fetchRelatedResources = async () => {
     loadingRelated.value = false
     loadingServices.value = false
   }
+}
+
+// Job 关联 Pod（后端通过 job-name 标签查询）
+const jobPods = ref([])
+const loadingJobPods = ref(false)
+
+const fetchJobPods = async () => {
+  loadingJobPods.value = true
+  try {
+    const response = await k8sAPI.getJobPods(clusterId.value, resourceNamespace.value, resourceName.value)
+    jobPods.value = response.data || []
+  } catch (err) {
+    console.error('加载 Job 关联 Pod 失败:', err)
+    jobPods.value = []
+  } finally {
+    loadingJobPods.value = false
+  }
+}
+
+// 资源 Age 格式化（如 3d2h、5m）
+const formatAge = (timestamp) => {
+  if (!timestamp) return '-'
+  const minutes = Math.floor((Date.now() - new Date(timestamp).getTime()) / 60000)
+  if (minutes < 1) return '刚刚'
+  if (minutes < 60) return `${minutes}m`
+  const hours = Math.floor(minutes / 60)
+  if (hours < 24) return `${hours}h${minutes % 60}m`
+  return `${Math.floor(hours / 24)}d${hours % 24}h`
 }
 
 // 查看Init容器日志
@@ -1177,6 +1488,51 @@ const handleUpdate = async () => {
       case 'secrets':
         await k8sAPI.updateSecret(id, ns, name, updatedResource)
         break
+      case 'gateways':
+      case 'httproutes':
+      case 'referencegrants':
+        await k8sAPI.updateGatewayResource(id, type, ns, name, updatedResource)
+        break
+      case 'jobs':
+        await k8sAPI.updateJob(id, ns, name, updatedResource)
+        break
+      case 'cronjobs':
+        await k8sAPI.updateCronJob(id, ns, name, updatedResource)
+        break
+      case 'persistentvolumeclaims':
+        await k8sAPI.updatePVC(id, ns, name, updatedResource)
+        break
+      case 'persistentvolumes':
+        // 集群级资源，无命名空间参数
+        await k8sAPI.updatePV(id, name, updatedResource)
+        break
+      case 'storageclasses':
+        // 集群级资源，无命名空间参数
+        await k8sAPI.updateStorageClass(id, name, updatedResource)
+        break
+      case 'serviceaccounts':
+        await k8sAPI.updateServiceAccount(id, ns, name, updatedResource)
+        break
+      case 'resourcequotas':
+        await k8sAPI.updateResourceQuota(id, ns, name, updatedResource)
+        break
+      case 'limitranges':
+        await k8sAPI.updateLimitRange(id, ns, name, updatedResource)
+        break
+      case 'roles':
+        await k8sAPI.updateRole(id, ns, name, updatedResource)
+        break
+      case 'clusterroles':
+        // 集群级资源，无命名空间参数
+        await k8sAPI.updateClusterRole(id, name, updatedResource)
+        break
+      case 'rolebindings':
+        await k8sAPI.updateRoleBinding(id, ns, name, updatedResource)
+        break
+      case 'clusterrolebindings':
+        // 集群级资源，无命名空间参数
+        await k8sAPI.updateClusterRoleBinding(id, name, updatedResource)
+        break
       default:
         throw new Error('该资源类型不支持编辑')
     }
@@ -1192,16 +1548,14 @@ const handleUpdate = async () => {
 }
 
 const handleDelete = async () => {
+  // 仅这些类型需要输入资源名称确认
+  const nameConfirmTypes = ['deployments', 'statefulsets', 'daemonsets', 'clusterroles', 'clusterrolebindings', 'storageclasses']
+  const confirmed = nameConfirmTypes.includes(resourceType.value)
+    ? await confirmDeleteByName(resourceName.value, resourceTypeLabel.value)
+    : await confirmDelete(resourceName.value, resourceTypeLabel.value)
+  if (!confirmed) return
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除 ${resourceName.value} 吗？此操作不可恢复。`,
-      '警告',
-      {
-        confirmButtonText: '确定删除',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
     
     const id = clusterId.value
     const type = resourceType.value
@@ -1232,6 +1586,51 @@ const handleDelete = async () => {
         break
       case 'daemonsets':
         await k8sAPI.deleteDaemonSet(id, ns, name)
+        break
+      case 'gateways':
+      case 'httproutes':
+      case 'referencegrants':
+        await k8sAPI.deleteGatewayResource(id, type, ns, name)
+        break
+      case 'jobs':
+        await k8sAPI.deleteJob(id, ns, name)
+        break
+      case 'cronjobs':
+        await k8sAPI.deleteCronJob(id, ns, name)
+        break
+      case 'persistentvolumeclaims':
+        await k8sAPI.deletePVC(id, ns, name)
+        break
+      case 'persistentvolumes':
+        // 集群级资源，无命名空间参数
+        await k8sAPI.deletePV(id, name)
+        break
+      case 'storageclasses':
+        // 集群级资源，无命名空间参数
+        await k8sAPI.deleteStorageClass(id, name)
+        break
+      case 'serviceaccounts':
+        await k8sAPI.deleteServiceAccount(id, ns, name)
+        break
+      case 'resourcequotas':
+        await k8sAPI.deleteResourceQuota(id, ns, name)
+        break
+      case 'limitranges':
+        await k8sAPI.deleteLimitRange(id, ns, name)
+        break
+      case 'roles':
+        await k8sAPI.deleteRole(id, ns, name)
+        break
+      case 'clusterroles':
+        // 集群级资源，无命名空间参数
+        await k8sAPI.deleteClusterRole(id, name)
+        break
+      case 'rolebindings':
+        await k8sAPI.deleteRoleBinding(id, ns, name)
+        break
+      case 'clusterrolebindings':
+        // 集群级资源，无命名空间参数
+        await k8sAPI.deleteClusterRoleBinding(id, name)
         break
       default:
         throw new Error('未知的资源类型')
@@ -1537,20 +1936,38 @@ onUnmounted(() => {
   margin-top: 0;
 }
 
-.label-list {
+.label-rows {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  flex-direction: column;
 }
 
-.label-tag {
-  margin: 4px;
+.label-row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 6px 0;
+  font-size: 13px;
+  line-height: 1.6;
+  border-bottom: 1px dashed var(--border-color, #ebeef5);
 }
 
-.label-tag.annotation {
-  max-width: 300px;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.label-row:last-child {
+  border-bottom: none;
+}
+
+.label-key {
+  flex: 0 0 auto;
+  min-width: 180px;
+  max-width: 45%;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.label-value {
+  flex: 1;
+  color: var(--text-primary);
+  word-break: break-all;
+  white-space: pre-wrap;
 }
 
 .empty-text {

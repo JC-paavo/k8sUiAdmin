@@ -6,6 +6,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"k8s-ui-admin/internal/k8s"
 	"k8s-ui-admin/internal/model"
 	"k8s-ui-admin/internal/service"
 )
@@ -57,6 +58,28 @@ func (api *ClusterAPI) GetCluster(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, cluster)
+}
+
+// GetClusterCertificates 获取集群关键证书（CA/客户端/APIServer）过期时间
+func (api *ClusterAPI) GetClusterCertificates(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := strconv.ParseUint(idStr, 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "ID格式错误"})
+		return
+	}
+
+	if !api.checkClusterAccess(c, uint(id)) {
+		return
+	}
+
+	cluster, err := api.clusterService.GetClusterByID(uint(id))
+	if err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "集群不存在"})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"certificates": k8s.GetClusterCertificates(cluster)})
 }
 
 func (api *ClusterAPI) UpdateCluster(c *gin.Context) {
@@ -176,8 +199,9 @@ func (api *ClusterAPI) AddUserPermission(c *gin.Context) {
 	}
 
 	var req struct {
-		UserID     uint   `json:"user_id" binding:"required"`
-		Permission string `json:"permission" binding:"required,oneof=read write"`
+		UserID       uint   `json:"user_id" binding:"required"`
+		Permission   string `json:"permission" binding:"required,oneof=read write"`
+		ResourceType string `json:"resource_type"` // 可选：缺省 "*" 为内置权限；具体资源类型为自定义权限
 	}
 
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -185,7 +209,7 @@ func (api *ClusterAPI) AddUserPermission(c *gin.Context) {
 		return
 	}
 
-	err = api.clusterService.AddUserPermission(req.UserID, uint(clusterID), req.Permission)
+	err = api.clusterService.AddUserPermission(req.UserID, uint(clusterID), req.Permission, req.ResourceType)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -209,7 +233,7 @@ func (api *ClusterAPI) RemoveUserPermission(c *gin.Context) {
 		return
 	}
 
-	err = api.clusterService.RemoveUserPermission(uint(userID), uint(clusterID))
+	err = api.clusterService.RemoveUserPermission(uint(userID), uint(clusterID), c.Query("resource_type"))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -245,7 +269,8 @@ func (api *ClusterAPI) checkClusterAccess(c *gin.Context, clusterID uint) bool {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
 		return false
 	}
-	hasPermission, err := api.userService.CheckClusterPermission(userID.(uint), clusterID, "read")
+	// 改用「任意权限」检查：仅有自定义资源级权限（无内置权限）的用户也可访问集群详情/证书等集群级端点
+	hasPermission, err := api.userService.HasAnyClusterPermission(userID.(uint), clusterID)
 	if err != nil || !hasPermission {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权限访问该集群"})
 		return false

@@ -24,6 +24,9 @@
                 <el-tag size="small" :type="cluster?.status === 'connected' ? 'success' : 'warning'">
                   {{ cluster?.status === 'connected' ? '已连接' : '连接中' }}
                 </el-tag>
+                <el-tag size="small" :type="isLegacyIngress ? 'warning' : 'success'">
+                  {{ ingressApiVersion }}
+                </el-tag>
               </div>
             </div>
           </div>
@@ -40,8 +43,11 @@
         <div class="toolbar-left">
           <el-select 
             v-model="selectedNamespace" 
-            placeholder="选择命名空间"
+            placeholder="选择或输入命名空间"
             class="namespace-select"
+            filterable
+            allow-create
+            default-first-option
             clearable
             @change="handleNamespaceChange"
           >
@@ -157,23 +163,7 @@
           v-model="createYaml"
           type="textarea"
           :rows="25"
-          placeholder="apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: my-ingress
-  namespace: default
-spec:
-  rules:
-  - host: myapp.example.com
-    http:
-      paths:
-      - path: /
-        pathType: Prefix
-        backend:
-          service:
-            name: my-service
-            port:
-              number: 80"
+          :placeholder="createPlaceholder"
           class="yaml-editor"
         />
       </div>
@@ -206,9 +196,11 @@ spec:
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { confirmDelete } from '@/utils/confirmDelete'
 import IconIngress from '@/assets/icons/IconIngress.vue'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
+import { checkResourcePermission } from '@/utils/permissions'
 import jsYaml from 'js-yaml'
 
 const route = useRoute()
@@ -235,6 +227,58 @@ const clusterName = ref('')
 const hasReadPermission = ref(false)
 const hasWritePermission = ref(false)
 
+// Ingress API 版本兼容：K8s < 1.19 使用 extensions/v1beta1（与后端 ParseIngressAPIVersion 规则一致）
+const isLegacyIngress = computed(() => {
+  const version = cluster.value?.version || ''
+  const match = version.match(/^v?(\d+)\.(\d+)/)
+  if (!match) return false
+  return parseInt(match[2]) < 19
+})
+
+const ingressApiVersion = computed(() => (isLegacyIngress.value ? 'extensions/v1beta1' : 'networking.k8s.io/v1'))
+
+const v1YamlTemplate = `apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: my-ingress
+  namespace: default
+spec:
+  rules:
+  - host: myapp.example.com
+    http:
+      paths:
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: my-service
+            port:
+              number: 80`
+
+const legacyYamlTemplate = `apiVersion: extensions/v1beta1
+kind: Ingress
+metadata:
+  name: my-ingress
+  namespace: default
+spec:
+  rules:
+  - host: myapp.example.com
+    http:
+      paths:
+      - path: /
+        backend:
+          serviceName: my-service
+          servicePort: 80`
+
+const createPlaceholder = computed(() => (isLegacyIngress.value ? legacyYamlTemplate : v1YamlTemplate))
+
+// 打开创建弹窗时按集群版本预填对应风格的 YAML 模板
+watch(showCreateModal, (open) => {
+  if (open && !createYaml.value.trim()) {
+    createYaml.value = isLegacyIngress.value ? legacyYamlTemplate : v1YamlTemplate
+  }
+})
+
 const filteredResources = computed(() => {
   if (!searchQuery.value) {
     return resources.value
@@ -258,15 +302,10 @@ const checkPermissions = async () => {
   id = Number(id)
   if (isNaN(id) || id <= 0) return
   
-  try {
-    const response = await authAPI.checkClusterPermission(id)
-    hasReadPermission.value = response.data.has_read
-    hasWritePermission.value = response.data.has_write
-  } catch (error) {
-    console.error('检查权限失败:', error)
-    hasReadPermission.value = false
-    hasWritePermission.value = false
-  }
+  // 合并内置权限与自定义资源级权限（自定义 write 包含 read）
+  const { hasRead, hasWrite } = await checkResourcePermission(id, 'ingresses')
+  hasReadPermission.value = hasRead
+  hasWritePermission.value = hasWrite
 }
 
 const formatHosts = (rules) => {
@@ -347,16 +386,11 @@ const handleDelete = async (resource) => {
     return
   }
   
+  if (!await confirmDelete(resource.metadata.name, 'Ingress')) {
+    return
+  }
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除 Ingress ${resource.metadata.name} 吗？`,
-      '提示',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
     
     await k8sAPI.deleteIngress(
       id, 

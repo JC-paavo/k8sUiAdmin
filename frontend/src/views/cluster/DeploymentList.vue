@@ -42,8 +42,11 @@
         <div class="toolbar-left">
           <el-select 
             v-model="selectedNamespace" 
-            placeholder="选择命名空间"
+            placeholder="选择或输入命名空间"
             class="namespace-select"
+            filterable
+            allow-create
+            default-first-option
             clearable
             @change="handleNamespaceChange"
           >
@@ -94,7 +97,7 @@
           class="resource-table"
           :header-cell-style="{ background: 'var(--bg-secondary)', color: 'var(--text-primary)', textAlign: 'center' }"
         >
-          <el-table-column prop="metadata.name" label="名称" min-width="200">
+          <el-table-column prop="metadata.name" label="名称" min-width="160" show-overflow-tooltip>
             <template #default="scope">
               <span class="clickable-name" @click="viewResource(scope.row)">
                 <IconDeployment :size="16" />
@@ -102,8 +105,8 @@
               </span>
             </template>
           </el-table-column>
-          <el-table-column prop="metadata.namespace" label="命名空间" width="150" />
-          <el-table-column label="副本数" width="140">
+          <el-table-column prop="metadata.namespace" label="命名空间" width="110" />
+          <el-table-column label="副本数" width="110">
             <template #default="scope">
               <div class="replicas-info">
                 <span class="ready">{{ scope.row.status.readyReplicas || 0 }}</span>
@@ -112,14 +115,14 @@
               </div>
             </template>
           </el-table-column>
-          <el-table-column label="状态" width="120">
+          <el-table-column label="状态" width="100">
             <template #default="scope">
               <el-tag :type="getDeploymentStatusTagType(scope.row)" size="small">
                 {{ getDeploymentStatus(scope.row) }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="镜像" min-width="250">
+          <el-table-column label="镜像" min-width="180">
             <template #default="scope">
               <el-tooltip 
                 v-if="scope.row.spec.template.spec.containers[0]" 
@@ -133,7 +136,7 @@
               <span v-else>-</span>
             </template>
           </el-table-column>
-          <el-table-column prop="metadata.creationTimestamp" label="创建时间" width="180">
+          <el-table-column prop="metadata.creationTimestamp" label="创建时间" width="160">
             <template #default="scope">
               {{ formatTime(scope.row.metadata.creationTimestamp) }}
             </template>
@@ -298,9 +301,11 @@ spec:
 <script setup>
 import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
+import { confirmDeleteByName } from '@/utils/confirmDelete'
 import IconDeployment from '@/assets/icons/IconDeployment.vue'
 import { k8sAPI, authAPI, clusterAPI } from '@/utils/api'
+import { checkResourcePermission } from '@/utils/permissions'
 import jsYaml from 'js-yaml'
 
 const route = useRoute()
@@ -358,15 +363,10 @@ const checkPermissions = async () => {
   id = Number(id)
   if (isNaN(id) || id <= 0) return
   
-  try {
-    const response = await authAPI.checkClusterPermission(id)
-    hasReadPermission.value = response.data.has_read
-    hasWritePermission.value = response.data.has_write
-  } catch (error) {
-    console.error('检查权限失败:', error)
-    hasReadPermission.value = false
-    hasWritePermission.value = false
-  }
+  // 合并内置权限与自定义资源级权限（自定义 write 包含 read）
+  const { hasRead, hasWrite } = await checkResourcePermission(id, 'deployments')
+  hasReadPermission.value = hasRead
+  hasWritePermission.value = hasWrite
 }
 
 const getDeploymentStatus = (row) => {
@@ -518,16 +518,11 @@ const handleDelete = async (resource) => {
     return
   }
   
+  if (!await confirmDeleteByName(resource.metadata.name, 'Deployment')) {
+    return
+  }
+
   try {
-    await ElMessageBox.confirm(
-      `确定要删除 Deployment ${resource.metadata.name} 吗？`,
-      '提示',
-      {
-        confirmButtonText: '确定',
-        cancelButtonText: '取消',
-        type: 'warning'
-      }
-    )
     
     await k8sAPI.deleteDeployment(
       id, 

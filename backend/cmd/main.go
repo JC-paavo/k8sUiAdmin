@@ -66,6 +66,7 @@ func main() {
 	userAPI := api.NewUserAPI()
 	clusterAPI := api.NewClusterAPI()
 	k8sAPI := api.NewK8sAPI()
+	auditAPI := api.NewAuditAPI()
 	clusterService := service.NewClusterService()
 
 	r.POST("/api/login", userAPI.Login)
@@ -80,11 +81,13 @@ func main() {
 
 		auth.GET("/clusters", clusterAPI.ListClusters)
 		auth.GET("/clusters/:id", clusterAPI.GetCluster)
+		auth.GET("/clusters/:id/certificates", clusterAPI.GetClusterCertificates)
 		auth.POST("/clusters/test/:id", clusterAPI.TestConnection)
 		auth.POST("/clusters/refresh/:id", clusterAPI.RefreshStatus)
 
 		admin := auth.Group("/admin")
 		admin.Use(middleware.AdminMiddleware())
+		admin.Use(middleware.AuditMiddleware()) // 记录管理员写操作（用户/集群/权限管理）
 		{
 			admin.POST("/users", userAPI.CreateUser)
 			admin.GET("/users", userAPI.ListUsers)
@@ -98,6 +101,10 @@ func main() {
 			admin.GET("/clusters/:id/permissions", clusterAPI.GetClusterPermissions)
 			admin.POST("/clusters/:id/permissions", clusterAPI.AddUserPermission)
 			admin.DELETE("/clusters/:id/permissions/:user_id", clusterAPI.RemoveUserPermission)
+
+			// 审计记录查询与导出
+			admin.GET("/audit-logs", auditAPI.ListAuditLogs)
+			admin.GET("/audit-logs/export", auditAPI.ExportAuditLogs)
 		}
 
 		read := auth.Group("/k8s/:cluster_id")
@@ -135,10 +142,52 @@ func main() {
 			read.GET("/pods/:namespace/:name/events", k8sAPI.GetPodEvents)
 			read.GET("/pods/:namespace/:name/exec", k8sAPI.ExecPod)
 			read.GET("/events", k8sAPI.ListEvents)
+			// Job / CronJob（工作负载）
+			read.GET("/jobs", k8sAPI.ListJobs)
+			read.GET("/jobs/:namespace/:name", k8sAPI.GetJob)
+			read.GET("/jobs/:namespace/:name/events", k8sAPI.GetJobEvents)
+			read.GET("/jobs/:namespace/:name/pods", k8sAPI.ListJobPods)
+			read.GET("/cronjobs", k8sAPI.ListCronJobs)
+			read.GET("/cronjobs/:namespace/:name", k8sAPI.GetCronJob)
+			read.GET("/cronjobs/:namespace/:name/events", k8sAPI.GetCronJobEvents)
+			// PVC / PV / StorageClass（存储）
+			read.GET("/persistentvolumeclaims", k8sAPI.ListPVCs)
+			read.GET("/persistentvolumeclaims/:namespace/:name", k8sAPI.GetPVC)
+			read.GET("/persistentvolumeclaims/:namespace/:name/events", k8sAPI.GetPVCEvents)
+			read.GET("/persistentvolumes", k8sAPI.ListPVs)
+			read.GET("/persistentvolumes/:name", k8sAPI.GetPV)
+			read.GET("/persistentvolumes/:name/events", k8sAPI.GetPVEvents)
+			read.GET("/storageclasses", k8sAPI.ListStorageClasses)
+			read.GET("/storageclasses/:name", k8sAPI.GetStorageClass)
+			read.GET("/storageclasses/:name/events", k8sAPI.GetStorageClassEvents)
+			// ServiceAccount / ResourceQuota / LimitRange（配额与账号）
+			read.GET("/serviceaccounts", k8sAPI.ListServiceAccounts)
+			read.GET("/serviceaccounts/:namespace/:name", k8sAPI.GetServiceAccount)
+			read.GET("/resourcequotas", k8sAPI.ListResourceQuotas)
+			read.GET("/resourcequotas/:namespace/:name", k8sAPI.GetResourceQuota)
+			read.GET("/resourcequotas/:namespace/:name/events", k8sAPI.GetResourceQuotaEvents)
+			read.GET("/limitranges", k8sAPI.ListLimitRanges)
+			read.GET("/limitranges/:namespace/:name", k8sAPI.GetLimitRange)
+			read.GET("/limitranges/:namespace/:name/events", k8sAPI.GetLimitRangeEvents)
+			// Gateway API（CRD，discovery 检测可用性，status 为静态路径与 :resource 参数路由共存）
+			read.GET("/gatewayapi/status", k8sAPI.GatewayAPIStatus)
+			read.GET("/gatewayapi/:resource", k8sAPI.ListGatewayResources)
+			read.GET("/gatewayapi/:resource/:namespace/:name", k8sAPI.GetGatewayResource)
+			read.GET("/gatewayapi/:resource/:namespace/:name/events", k8sAPI.GetGatewayResourceEvents)
+			// RBAC（权限与访问：Role/ClusterRole/RoleBinding/ClusterRoleBinding）
+			read.GET("/roles", k8sAPI.ListRoles)
+			read.GET("/roles/:namespace/:name", k8sAPI.GetRole)
+			read.GET("/clusterroles", k8sAPI.ListClusterRoles)
+			read.GET("/clusterroles/:name", k8sAPI.GetClusterRole)
+			read.GET("/rolebindings", k8sAPI.ListRoleBindings)
+			read.GET("/rolebindings/:namespace/:name", k8sAPI.GetRoleBinding)
+			read.GET("/clusterrolebindings", k8sAPI.ListClusterRoleBindings)
+			read.GET("/clusterrolebindings/:name", k8sAPI.GetClusterRoleBinding)
 		}
 
 		write := auth.Group("/k8s/:cluster_id")
 		write.Use(middleware.ClusterPermissionMiddleware("write"))
+		write.Use(middleware.AuditMiddleware()) // 记录集群资源写操作（创建/更新/删除）
 		{
 			write.POST("/deployments", k8sAPI.CreateDeployment)
 			write.PUT("/deployments/:namespace/:name", k8sAPI.UpdateDeployment)
@@ -166,6 +215,51 @@ func main() {
 			write.DELETE("/secrets/:namespace/:name", k8sAPI.DeleteSecret)
 
 			write.DELETE("/pods/:namespace/:name", k8sAPI.DeletePod)
+			// Job / CronJob 写操作
+			write.POST("/jobs", k8sAPI.CreateJob)
+			write.PUT("/jobs/:namespace/:name", k8sAPI.UpdateJob)
+			write.DELETE("/jobs/:namespace/:name", k8sAPI.DeleteJob)
+			write.POST("/cronjobs", k8sAPI.CreateCronJob)
+			write.PUT("/cronjobs/:namespace/:name", k8sAPI.UpdateCronJob)
+			write.DELETE("/cronjobs/:namespace/:name", k8sAPI.DeleteCronJob)
+			write.POST("/cronjobs/:namespace/:name/suspend", k8sAPI.SuspendCronJob)
+			// PVC / PV / StorageClass 写操作
+			write.POST("/persistentvolumeclaims", k8sAPI.CreatePVC)
+			write.PUT("/persistentvolumeclaims/:namespace/:name", k8sAPI.UpdatePVC)
+			write.DELETE("/persistentvolumeclaims/:namespace/:name", k8sAPI.DeletePVC)
+			write.POST("/persistentvolumes", k8sAPI.CreatePV)
+			write.PUT("/persistentvolumes/:name", k8sAPI.UpdatePV)
+			write.DELETE("/persistentvolumes/:name", k8sAPI.DeletePV)
+			write.POST("/storageclasses", k8sAPI.CreateStorageClass)
+			write.PUT("/storageclasses/:name", k8sAPI.UpdateStorageClass)
+			write.DELETE("/storageclasses/:name", k8sAPI.DeleteStorageClass)
+			// ServiceAccount / ResourceQuota / LimitRange 写操作
+			write.POST("/serviceaccounts", k8sAPI.CreateServiceAccount)
+			write.PUT("/serviceaccounts/:namespace/:name", k8sAPI.UpdateServiceAccount)
+			write.DELETE("/serviceaccounts/:namespace/:name", k8sAPI.DeleteServiceAccount)
+			write.POST("/resourcequotas", k8sAPI.CreateResourceQuota)
+			write.PUT("/resourcequotas/:namespace/:name", k8sAPI.UpdateResourceQuota)
+			write.DELETE("/resourcequotas/:namespace/:name", k8sAPI.DeleteResourceQuota)
+			write.POST("/limitranges", k8sAPI.CreateLimitRange)
+			write.PUT("/limitranges/:namespace/:name", k8sAPI.UpdateLimitRange)
+			write.DELETE("/limitranges/:namespace/:name", k8sAPI.DeleteLimitRange)
+			// Gateway API 写操作
+			write.POST("/gatewayapi/:resource", k8sAPI.CreateGatewayResource)
+			write.PUT("/gatewayapi/:resource/:namespace/:name", k8sAPI.UpdateGatewayResource)
+			write.DELETE("/gatewayapi/:resource/:namespace/:name", k8sAPI.DeleteGatewayResource)
+			// RBAC 写操作
+			write.POST("/roles", k8sAPI.CreateRole)
+			write.PUT("/roles/:namespace/:name", k8sAPI.UpdateRole)
+			write.DELETE("/roles/:namespace/:name", k8sAPI.DeleteRole)
+			write.POST("/clusterroles", k8sAPI.CreateClusterRole)
+			write.PUT("/clusterroles/:name", k8sAPI.UpdateClusterRole)
+			write.DELETE("/clusterroles/:name", k8sAPI.DeleteClusterRole)
+			write.POST("/rolebindings", k8sAPI.CreateRoleBinding)
+			write.PUT("/rolebindings/:namespace/:name", k8sAPI.UpdateRoleBinding)
+			write.DELETE("/rolebindings/:namespace/:name", k8sAPI.DeleteRoleBinding)
+			write.POST("/clusterrolebindings", k8sAPI.CreateClusterRoleBinding)
+			write.PUT("/clusterrolebindings/:name", k8sAPI.UpdateClusterRoleBinding)
+			write.DELETE("/clusterrolebindings/:name", k8sAPI.DeleteClusterRoleBinding)
 		}
 	}
 
@@ -175,6 +269,7 @@ func main() {
 	clusterService.RefreshAllClustersStatus()
 
 	service.StartMetricsCollector()
+	service.StartAuditRetentionCleanup() // 审计日志按保留天数自动清理
 
 	port := os.Getenv("PORT")
 	if port == "" {
